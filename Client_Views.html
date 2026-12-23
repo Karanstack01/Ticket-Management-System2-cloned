@@ -89,8 +89,34 @@
             Views.Dashboard.paint();
         },
 
+        getOverviewCfg: function () {
+            var def = {
+                showAlerts: true,
+                period: 'weekly',
+                dataMode: 'live',
+                kpis: ['total', 'open', 'resolved', 'avgTime', 'overdue', 'agents'],
+                sections: { trends: true, status: true, sla: true, backlog: true, category: true, agents: true, activity: true }
+            };
+            var saved = (S.layout && S.layout.overview) || null;
+            if (!saved) {
+                try {
+                    var ls = JSON.parse(localStorage.getItem('hd_dash_layout') || 'null');
+                    if (ls && ls.overview) saved = ls.overview;
+                } catch (e) {}
+            }
+            if (!saved) return def;
+            return {
+                showAlerts: saved.showAlerts !== false,
+                period: saved.period || 'weekly',
+                dataMode: saved.dataMode || 'live',
+                kpis: Array.isArray(saved.kpis) ? saved.kpis.slice() : def.kpis.slice(),
+                sections: Object.assign({}, def.sections, saved.sections || {})
+            };
+        },
+
         widgetHtml: function (w, d) {
             var k = d.kpis || {};
+            var src = w.source || '';
             switch (w.type) {
                 case 'kpi':
                     var cards = [
@@ -111,11 +137,14 @@
                     }).join('') + '</div>';
                 case 'line':
                     return '<div style="position:relative;height:200px"><canvas class="cjs-line" data-chart=\'' + U.esc(JSON.stringify(d.trend || [])) + '\'></canvas></div>';
-                case 'donut': 
-                    return '<div style="position:relative;height:200px"><canvas class="cjs-donut" data-chart=\'' + U.esc(JSON.stringify(d.byStatus || [])) + '\'></canvas></div>';
+                case 'donut':
+                    var dData = (src && Array.isArray(d[src])) ? d[src] : (d.byStatus || []);
+                    return '<div style="position:relative;height:200px"><canvas class="cjs-donut" data-chart=\'' + U.esc(JSON.stringify(dData)) + '\'></canvas></div>';
                 case 'bar':
-                    if (w.id === 'priority') return Charts.bars(d.byPriority || [], { colors: { Low: '#10b981', Medium: '#0ea5e9', High: '#f59e0b', Urgent: '#ef4444' } });
-                    return Charts.bars(d.byDepartment || []);
+                    var bSrc = src || (w.id === 'priority' ? 'byPriority' : (w.id === 'status' ? 'byStatus' : 'byDepartment'));
+                    var bData = Array.isArray(d[bSrc]) ? d[bSrc] : (d.byDepartment || []);
+                    var bColors = bSrc === 'byPriority' ? ['#ef4444', '#f59e0b', '#0ea5e9', '#10b981', '#8b5cf6'] : ['#D94F1E', '#0ea5e9', '#10b981', '#f59e0b', '#8b5cf6', '#6366f1'];
+                    return Charts.bars(bData, { colors: bColors });
                 case 'table':
                     return '<div class="sd-table-scroll"><table class="data"><thead><tr><th>Agent</th><th class="num">Open</th><th class="num">Urgent</th><th class="num">Breach</th></tr></thead><tbody>' +
                         ((d.byAssignee || []).length ? d.byAssignee.map(function (a) {
@@ -147,6 +176,15 @@
                         '<div class="stat-row"><div class="stat"><div class="n">' + d.kpis.reopened + '</div><div class="l">Total re-opens</div></div>' +
                         '<div class="stat"><div class="n">' + d.kpis.reopenLimitReached + '</div><div class="l">Limit exhausted</div></div></div>' +
                         '<div class="hr"></div><button class="btn sm" onclick="location.hash=\'#analytics?tab=reopen\'">Open re-open analysis →</button>';
+                case 'feed':
+                    var live = (S.liveFeed || []).slice(0, 6);
+                    if (!live.length) return empty('No recent activity yet', '<span class="material-symbols-outlined mi">history</span>');
+                    return '<div class="hd-activity-list">' + live.map(function (ev) {
+                        return '<div class="hd-act-item"><div class="hd-act-icon blue"><span class="material-symbols-outlined">bolt</span></div>' +
+                            '<div class="hd-act-content"><div class="hd-act-title"><b>' + U.esc(ev.user || 'System') + '</b> · ' + U.esc(ev.action || 'Event') + '</div>' +
+                            '<div class="hd-act-desc">' + U.esc(ev.text || '') + '</div>' +
+                            '<div class="hd-act-time"><span class="material-symbols-outlined">schedule</span> ' + U.esc(ev.time || U.ago(ev.ts)) + '</div></div></div>';
+                    }).join('') + '</div>';
                 case 'forecast': case 'list':
                     return '<div style="font-size:12.5px;color:#64748b">This widget loads with the Analytics dataset. <a href="#analytics">Open Analytics →</a></div>';
                 default: return '<div class="empty">Unknown widget</div>';
@@ -188,8 +226,11 @@
                 '</div>' +
             '</div>';
 
-            // 3. Alerts for Breached and Unassigned
-            if (k.breached) {
+            var ov = Views.Dashboard.getOverviewCfg();
+            var isLive = ov.dataMode !== 'demo';
+
+            // 3. Alerts for Breached and Unassigned (controlled by Customise)
+            if (ov.showAlerts && k.breached) {
                 html += '<div class="hd-alert-banner danger">' +
                     '<div class="hd-alert-left">' +
                         '<div class="hd-alert-icon-box"><span class="material-symbols-outlined">crisis_alert</span></div>' +
@@ -198,7 +239,7 @@
                     '<a class="hd-alert-cta" style="background:#dc2626;color:#ffffff" href="#tickets?breachedOnly=1">Review SLA Breaches &rarr;</a>' +
                 '</div>';
             }
-            if (k.unassigned) {
+            if (ov.showAlerts && k.unassigned) {
                 html += '<div class="hd-alert-banner warn">' +
                     '<div class="hd-alert-left">' +
                         '<div class="hd-alert-icon-box"><span class="material-symbols-outlined">assignment_ind</span></div>' +
@@ -210,285 +251,261 @@
 
             // 4. Tab Body Rendering
             if (curTab === 'smart') {
-                // ==================== TAB 1: SmartHR HELP DESK THEME ====================
-                html += '<div class="hd-kpi-grid">' +
-                    '<div class="hd-kpi-card kpi-total" onclick="location.hash=\'#tickets\'">' +
-                        '<div class="hd-kpi-top">' +
-                            '<div class="hd-kpi-icon-wrap" style="background:#eef2ff;color:#6366f1;border:1px solid #e0e7ff"><span class="material-symbols-outlined">confirmation_number</span></div>' +
-                            '<div class="hd-kpi-trend up"><span class="material-symbols-outlined">trending_up</span> +12.5%</div>' +
-                        '</div>' +
-                        '<div class="hd-kpi-val">' + Number(totalTickets).toLocaleString() + '</div>' +
-                        '<div class="hd-kpi-label">Total Tickets</div>' +
-                        '<div class="hd-kpi-sub">All-time recorded cases</div>' +
-                    '</div>' +
-                    '<div class="hd-kpi-card kpi-open" onclick="location.hash=\'#tickets?status=Open\'">' +
-                        '<div class="hd-kpi-top">' +
-                            '<div class="hd-kpi-icon-wrap" style="background:#eff6ff;color:#0284c7;border:1px solid #bae6fd"><span class="material-symbols-outlined">pending_actions</span></div>' +
-                            '<div class="hd-kpi-trend up"><span class="material-symbols-outlined">trending_up</span> +8.2%</div>' +
-                        '</div>' +
-                        '<div class="hd-kpi-val">' + Number(openTickets).toLocaleString() + '</div>' +
-                        '<div class="hd-kpi-label">Open Tickets</div>' +
-                        '<div class="hd-kpi-sub">Pending team action</div>' +
-                    '</div>' +
-                    '<div class="hd-kpi-card kpi-resolved" onclick="location.hash=\'#tickets?status=Resolved\'">' +
-                        '<div class="hd-kpi-top">' +
-                            '<div class="hd-kpi-icon-wrap" style="background:#ecfdf5;color:#059669;border:1px solid #a7f3d0"><span class="material-symbols-outlined">task_alt</span></div>' +
-                            '<div class="hd-kpi-trend up"><span class="material-symbols-outlined">trending_up</span> +15.4%</div>' +
-                        '</div>' +
-                        '<div class="hd-kpi-val">' + Number(resolvedToday).toLocaleString() + '</div>' +
-                        '<div class="hd-kpi-label">Resolved Today</div>' +
-                        '<div class="hd-kpi-sub">Closed successfully</div>' +
-                    '</div>' +
-                    '<div class="hd-kpi-card kpi-time">' +
-                        '<div class="hd-kpi-top">' +
-                            '<div class="hd-kpi-icon-wrap" style="background:#fffbeb;color:#d97706;border:1px solid #fde68a"><span class="material-symbols-outlined">timer</span></div>' +
-                            '<div class="hd-kpi-trend up"><span class="material-symbols-outlined">trending_up</span> +12.3%</div>' +
-                        '</div>' +
-                        '<div class="hd-kpi-val">' + avgTime + '</div>' +
-                        '<div class="hd-kpi-label">Avg Resolution Time</div>' +
-                        '<div class="hd-kpi-sub">Mean turnaround velocity</div>' +
-                    '</div>' +
-                    '<div class="hd-kpi-card kpi-overdue" onclick="location.hash=\'#tickets?breachedOnly=1\'">' +
-                        '<div class="hd-kpi-top">' +
-                            '<div class="hd-kpi-icon-wrap" style="background:#fff1f2;color:#e11d48;border:1px solid #fecdd3"><span class="material-symbols-outlined">warning</span></div>' +
-                            '<div class="hd-kpi-trend ' + (overdueCount > 0 ? 'down' : 'up') + '"><span class="material-symbols-outlined">' + (overdueCount > 0 ? 'trending_down' : 'check_circle') + '</span> ' + (overdueCount > 0 ? '-5.2%' : '0 breached') + '</div>' +
-                        '</div>' +
-                        '<div class="hd-kpi-val" style="' + (overdueCount > 0 ? 'color:#e11d48' : '') + '">' + Number(overdueCount).toLocaleString() + '</div>' +
-                        '<div class="hd-kpi-label">Overdue Tickets</div>' +
-                        '<div class="hd-kpi-sub">Breached SLA deadline</div>' +
-                    '</div>' +
-                    '<div class="hd-kpi-card kpi-agents" onclick="location.hash=\'#users\'">' +
-                        '<div class="hd-kpi-top">' +
-                            '<div class="hd-kpi-icon-wrap" style="background:#faf5ff;color:#9333ea;border:1px solid #f3e8ff"><span class="material-symbols-outlined">support_agent</span></div>' +
-                            '<div class="hd-kpi-trend up"><span class="material-symbols-outlined">trending_up</span> +8%</div>' +
-                        '</div>' +
-                        '<div class="hd-kpi-val">' + Number(activeAgents).toLocaleString() + '</div>' +
-                        '<div class="hd-kpi-label">Active Support Agents</div>' +
-                        '<div class="hd-kpi-sub">Online in desk roster</div>' +
-                    '</div>' +
+                // ==================== TAB 1: SmartHR HELP DESK THEME (customisable from data!) ====================
+                var kpiDefs = {
+                    total: { cls: 'kpi-total', ico: 'confirmation_number', bg: '#eef2ff', col: '#6366f1', br: '#e0e7ff', trend: '+12.5%', up: true, val: Number(totalTickets).toLocaleString(), lbl: 'Total Tickets', sub: 'All-time recorded cases', href: '#tickets' },
+                    open: { cls: 'kpi-open', ico: 'pending_actions', bg: '#eff6ff', col: '#0284c7', br: '#bae6fd', trend: '+8.2%', up: true, val: Number(openTickets).toLocaleString(), lbl: 'Open Tickets', sub: 'Pending team action', href: '#tickets?status=Open' },
+                    resolved: { cls: 'kpi-resolved', ico: 'task_alt', bg: '#ecfdf5', col: '#059669', br: '#a7f3d0', trend: '+15.4%', up: true, val: Number(isLive ? ((k.resolved || 0) + (k.closed || 0)) : resolvedToday).toLocaleString(), lbl: isLive ? 'Resolved & Closed' : 'Resolved Today', sub: 'Closed successfully', href: '#resolved' },
+                    avgTime: { cls: 'kpi-time', ico: 'timer', bg: '#fffbeb', col: '#d97706', br: '#fde68a', trend: 'Target < 8h', up: true, val: avgTime, lbl: 'Avg Resolution Time', sub: 'Mean turnaround velocity', href: '' },
+                    overdue: { cls: 'kpi-overdue', ico: 'warning', bg: '#fff1f2', col: '#e11d48', br: '#fecdd3', trend: (overdueCount > 0 ? '-5.2%' : '0 breached'), up: !(overdueCount > 0), val: Number(overdueCount).toLocaleString(), valStyle: (overdueCount > 0 ? 'color:#e11d48' : ''), lbl: 'Overdue Tickets', sub: 'Breached SLA deadline', href: '#tickets?breachedOnly=1' },
+                    agents: { cls: 'kpi-agents', ico: 'support_agent', bg: '#faf5ff', col: '#9333ea', br: '#f3e8ff', trend: 'Online', up: true, val: Number(activeAgents).toLocaleString(), lbl: 'Active Support Agents', sub: 'Online in desk roster', href: '#users' },
+                    unassigned: { cls: 'kpi-open', ico: 'assignment_late', bg: '#fff7ed', col: '#ea580c', br: '#fed7aa', trend: 'Queue', up: (k.unassigned || 0) === 0, val: Number(k.unassigned || 0).toLocaleString(), lbl: 'Unassigned Queue', sub: 'Awaiting agent triage', href: '#tickets?assigneeId=unassigned' },
+                    urgent: { cls: 'kpi-overdue', ico: 'priority_high', bg: '#fef2f2', col: '#dc2626', br: '#fecaca', trend: 'P1 / Crit', up: (k.urgent || 0) === 0, val: Number(k.urgent || 0).toLocaleString(), lbl: 'Urgent / P1 Cases', sub: 'High-priority open', href: '#tickets?priority=Urgent' },
+                    firstResp: { cls: 'kpi-time', ico: 'bolt', bg: '#f0f9ff', col: '#0284c7', br: '#bae6fd', trend: 'SLA', up: true, val: (k.avgFirstResponseMins || 0) + 'm', lbl: 'Avg First Response', sub: 'Initial reply speed', href: '' },
+                    csat: { cls: 'kpi-resolved', ico: 'star', bg: '#fdf2f8', col: '#db2777', br: '#fbcfe8', trend: (k.satisfactionResponses || 0) + ' reviews', up: true, val: Number(k.csat || 0).toFixed(1) + '/5', lbl: 'CSAT Rating', sub: 'Client satisfaction score', href: '#csat' },
+                    nps: { cls: 'kpi-agents', ico: 'recommend', bg: '#ecfdf5', col: '#059669', br: '#a7f3d0', trend: 'Sentiment', up: (k.nps || 0) >= 0, val: ((k.nps || 0) >= 0 ? '+' : '') + (k.nps || 0), lbl: 'Net Promoter Score', sub: 'Customer advocacy index', href: '#csat' }
+                };
+                var activeKpis = (ov.kpis && ov.kpis.length ? ov.kpis : ['total', 'open', 'resolved', 'avgTime', 'overdue', 'agents']).filter(function (id) { return !!kpiDefs[id]; });
+                html += '<div class="hd-kpi-grid" style="grid-template-columns:repeat(' + Math.min(6, Math.max(2, activeKpis.length)) + ', minmax(0, 1fr))">' +
+                    activeKpis.map(function (id) {
+                        var kc = kpiDefs[id];
+                        return '<div class="hd-kpi-card ' + kc.cls + '"' + (kc.href ? ' onclick="location.hash=\'' + kc.href + '\'"' : '') + '>' +
+                            '<div class="hd-kpi-top">' +
+                                '<div class="hd-kpi-icon-wrap" style="background:' + kc.bg + ';color:' + kc.col + ';border:1px solid ' + kc.br + '"><span class="material-symbols-outlined">' + kc.ico + '</span></div>' +
+                                '<div class="hd-kpi-trend ' + (kc.up ? 'up' : 'down') + '"><span class="material-symbols-outlined">' + (kc.up ? 'trending_up' : 'trending_down') + '</span> ' + U.esc(kc.trend) + '</div>' +
+                            '</div>' +
+                            '<div class="hd-kpi-val" style="' + (kc.valStyle || '') + '">' + U.esc(kc.val) + '</div>' +
+                            '<div class="hd-kpi-label">' + U.esc(kc.lbl) + '</div>' +
+                            '<div class="hd-kpi-sub">' + U.esc(kc.sub) + '</div>' +
+                        '</div>';
+                    }).join('') +
                 '</div>';
 
-                // Primary Charts Row
-                html += '<div class="hd-grid-primary">' +
-                    '<div class="hd-card">' +
-                        '<div class="hd-card-header">' +
-                            '<div class="hd-card-title-group">' +
-                                '<span class="hd-card-title"><span class="material-symbols-outlined" style="color:#f97316">show_chart</span> Ticket Trends</span>' +
-                                '<span class="hd-card-sub">Inbound vs resolved ticket volume progression</span>' +
+                // Primary Charts Row (toggled & populated from Customise)
+                var showTrends = ov.sections.trends !== false;
+                var showStatus = ov.sections.status !== false;
+                var trendSumCreated = isLive ? (d.trend || []).reduce(function (a, b) { return a + Number(b.created || 0); }, 0) : 286;
+                var trendSumResolved = isLive ? (d.trend || []).reduce(function (a, b) { return a + Number(b.resolved || 0); }, 0) : 202;
+                var statusRowsLive = isLive && Array.isArray(d.byStatus) && d.byStatus.length ? d.byStatus : [
+                    { label: 'Open', value: 342 }, { label: 'In Progress', value: 185 }, { label: 'On Hold', value: 67 }, { label: 'Resolved', value: 2253 }
+                ];
+                var statusTotal = statusRowsLive.reduce(function (a, b) { return a + Number(b.value || 0); }, 0) || 1;
+                var statusColors = ['#f97316', '#0284c7', '#f59e0b', '#10b981', '#8b5cf6', '#ef4444'];
+                if (showTrends || showStatus) {
+                    html += '<div class="hd-grid-primary"' + ((showTrends && showStatus) ? '' : ' style="grid-template-columns:1fr"') + '>';
+                    if (showTrends) {
+                        html += '<div class="hd-card">' +
+                            '<div class="hd-card-header">' +
+                                '<div class="hd-card-title-group">' +
+                                    '<span class="hd-card-title"><span class="material-symbols-outlined" style="color:#f97316">show_chart</span> Ticket Trends</span>' +
+                                    '<span class="hd-card-sub">' + (isLive ? 'Live inbound vs resolved progression' : 'Inbound vs resolved ticket volume progression') + '</span>' +
+                                '</div>' +
+                                '<div class="hd-card-ctrls"><button class="hd-btn-select" onclick="Views.Dashboard.customize()"><span class="material-symbols-outlined" style="font-size:14px">tune</span> ' + (isLive ? 'Live' : 'Demo') + '</button></div>' +
                             '</div>' +
-                            '<div class="hd-card-ctrls"><button class="hd-btn-select"><span class="material-symbols-outlined" style="font-size:14px">calendar_view_week</span> Weekly <span class="material-symbols-outlined" style="font-size:14px">expand_more</span></button></div>' +
-                        '</div>' +
-                        '<div class="hd-trend-summary">' +
-                            '<div class="hd-summary-month"><span class="material-symbols-outlined" style="font-size:14px;vertical-align:middle">calendar_month</span> September 2026</div>' +
-                            '<div class="hd-summary-pill"><span class="hd-dot" style="background:#f97316"></span> Created <b>286</b></div>' +
-                            '<div class="hd-summary-pill"><span class="hd-dot" style="background:#10b981"></span> Resolved <b>202</b></div>' +
-                        '</div>' +
-                        '<div style="position:relative;height:240px;width:100%"><canvas id="hdChartTrends"></canvas></div>' +
-                        '<div style="display:flex;justify-content:center;gap:24px;margin-top:14px;font-size:12.5px;font-weight:600;color:#64748b">' +
-                            '<span style="display:inline-flex;align-items:center;gap:6px"><span class="hd-dot" style="background:#f97316"></span> Inbound Tickets</span>' +
-                            '<span style="display:inline-flex;align-items:center;gap:6px"><span class="hd-dot" style="background:#10b981"></span> Resolved Tickets</span>' +
-                        '</div>' +
-                    '</div>' +
-                    '<div class="hd-card">' +
-                        '<div class="hd-card-header">' +
-                            '<div class="hd-card-title-group">' +
-                                '<span class="hd-card-title"><span class="material-symbols-outlined" style="color:#0284c7">donut_large</span> Tickets By Status</span>' +
-                                '<span class="hd-card-sub">Distribution across operational lifecycle</span>' +
+                            '<div class="hd-trend-summary">' +
+                                '<div class="hd-summary-month"><span class="material-symbols-outlined" style="font-size:14px;vertical-align:middle">calendar_month</span> ' + (isLive ? 'Last 7 Days' : 'September 2026') + '</div>' +
+                                '<div class="hd-summary-pill"><span class="hd-dot" style="background:#f97316"></span> Created <b>' + trendSumCreated + '</b></div>' +
+                                '<div class="hd-summary-pill"><span class="hd-dot" style="background:#10b981"></span> Resolved <b>' + trendSumResolved + '</b></div>' +
                             '</div>' +
-                            '<div class="hd-card-ctrls"><button class="hd-btn-select"><span class="material-symbols-outlined" style="font-size:14px">filter_list</span> All Status</button></div>' +
-                        '</div>' +
-                        '<div style="display:flex;align-items:center;justify-content:space-between;padding:8px 12px;background:#f8fafc;border-radius:10px;border:1px solid #e2e8f0;margin-bottom:14px">' +
-                            '<span style="font-size:12px;color:#64748b;font-weight:600">Total Lifecycle Count</span>' +
-                            '<span style="font-size:20px;font-weight:800;color:#0f172a;letter-spacing:-0.02em">2,847</span>' +
-                        '</div>' +
-                        '<div style="display:flex;align-items:center;gap:18px">' +
-                            '<div class="hd-donut-wrap" style="width:160px;height:160px;flex-shrink:0">' +
-                                '<canvas id="hdChartStatus"></canvas>' +
-                                '<div class="hd-donut-center">' +
-                                    '<span class="hd-donut-val">2,847</span>' +
-                                    '<span class="hd-donut-lbl">Tickets</span>' +
-                                '</div>' +
+                            '<div style="position:relative;height:240px;width:100%"><canvas id="hdChartTrends"></canvas></div>' +
+                            '<div style="display:flex;justify-content:center;gap:24px;margin-top:14px;font-size:12.5px;font-weight:600;color:#64748b">' +
+                                '<span style="display:inline-flex;align-items:center;gap:6px"><span class="hd-dot" style="background:#f97316"></span> Inbound Tickets</span>' +
+                                '<span style="display:inline-flex;align-items:center;gap:6px"><span class="hd-dot" style="background:#10b981"></span> Resolved Tickets</span>' +
                             '</div>' +
-                            '<div class="hd-status-legend" style="flex:1">' +
-                                '<div class="hd-status-row" onclick="location.hash=\'#tickets?status=Open\'" style="cursor:pointer">' +
-                                    '<span><span class="hd-dot" style="background:#f97316"></span> Open</span> <b>342 <small style="color:#94a3b8;font-weight:500">(12%)</small></b>' +
+                        '</div>';
+                    }
+                    if (showStatus) {
+                        html += '<div class="hd-card">' +
+                            '<div class="hd-card-header">' +
+                                '<div class="hd-card-title-group">' +
+                                    '<span class="hd-card-title"><span class="material-symbols-outlined" style="color:#0284c7">donut_large</span> Tickets By Status</span>' +
+                                    '<span class="hd-card-sub">Distribution across operational lifecycle</span>' +
                                 '</div>' +
-                                '<div class="hd-status-row" onclick="location.hash=\'#tickets?status=In%20Progress\'" style="cursor:pointer">' +
-                                    '<span><span class="hd-dot" style="background:#0284c7"></span> In Progress</span> <b>185 <small style="color:#94a3b8;font-weight:500">(6%)</small></b>' +
+                                '<div class="hd-card-ctrls"><button class="hd-btn-select" onclick="location.hash=\'#unresolved\'"><span class="material-symbols-outlined" style="font-size:14px">filter_list</span> All Status</button></div>' +
+                            '</div>' +
+                            '<div style="display:flex;align-items:center;justify-content:space-between;padding:8px 12px;background:#f8fafc;border-radius:10px;border:1px solid #e2e8f0;margin-bottom:14px">' +
+                                '<span style="font-size:12px;color:#64748b;font-weight:600">Total Lifecycle Count</span>' +
+                                '<span class="anim-num" style="font-size:20px;font-weight:800;color:#0f172a;letter-spacing:-0.02em">' + Number(statusTotal).toLocaleString() + '</span>' +
+                            '</div>' +
+                            '<div style="display:flex;align-items:center;gap:18px">' +
+                                '<div class="hd-donut-wrap" style="width:160px;height:160px;flex-shrink:0">' +
+                                    '<canvas id="hdChartStatus"></canvas>' +
+                                    '<div class="hd-donut-center">' +
+                                        '<span class="hd-donut-val">' + Number(statusTotal).toLocaleString() + '</span>' +
+                                        '<span class="hd-donut-lbl">Tickets</span>' +
+                                    '</div>' +
                                 '</div>' +
-                                '<div class="hd-status-row" onclick="location.hash=\'#tickets?status=On%20Hold\'" style="cursor:pointer">' +
-                                    '<span><span class="hd-dot" style="background:#f59e0b"></span> On Hold</span> <b>67 <small style="color:#94a3b8;font-weight:500">(2%)</small></b>' +
-                                '</div>' +
-                                '<div class="hd-status-row" onclick="location.hash=\'#tickets?status=Resolved\'" style="cursor:pointer">' +
-                                    '<span><span class="hd-dot" style="background:#10b981"></span> Resolved</span> <b>2,253 <small style="color:#94a3b8;font-weight:500">(80%)</small></b>' +
+                                '<div class="hd-status-legend" style="flex:1">' +
+                                    statusRowsLive.map(function (st, idx) {
+                                        var pct = Math.round((Number(st.value || 0) / statusTotal) * 100);
+                                        var col = statusColors[idx % statusColors.length];
+                                        return '<div class="hd-status-row" onclick="location.hash=\'#tickets?status=' + encodeURIComponent(st.label) + '\'" style="cursor:pointer">' +
+                                            '<span><span class="hd-dot" style="background:' + col + '"></span> ' + U.esc(st.label) + '</span> <b>' + Number(st.value || 0).toLocaleString() + ' <small style="color:#94a3b8;font-weight:500">(' + pct + '%)</small></b>' +
+                                        '</div>';
+                                    }).join('') +
                                 '</div>' +
                             '</div>' +
-                        '</div>' +
-                    '</div>' +
-                '</div>';
+                        '</div>';
+                    }
+                    html += '</div>';
+                }
 
-                // Secondary Analytics Row
-                html += '<div class="hd-grid-secondary">' +
-                    '<div class="hd-card">' +
-                        '<div class="hd-card-header">' +
-                            '<div class="hd-card-title-group">' +
-                                '<span class="hd-card-title"><span class="material-symbols-outlined" style="color:#10b981">verified</span> SLA Compliance</span>' +
-                                '<span class="hd-card-sub">Service target benchmarks</span>' +
+                // Secondary Analytics Row (toggled & populated from Customise)
+                var showSla = ov.sections.sla !== false;
+                var showBacklog = ov.sections.backlog !== false;
+                var showCat = ov.sections.category !== false;
+                var secCols = (showSla ? 1 : 0) + (showBacklog ? 1 : 0) + (showCat ? 1 : 0);
+                var slaLivePct = (isLive && k.slaCompliance !== undefined) ? Number(k.slaCompliance) : 80.5;
+                var catColors = ['#f97316', '#10b981', '#f59e0b', '#0284c7', '#ef4444', '#8b5cf6'];
+                var catItems = (isLive && Array.isArray(d.byDepartment) && d.byDepartment.length) ? d.byDepartment.slice(0, 6) : [
+                    { label: 'IT Support', value: 485 }, { label: 'HR Operations', value: 342 }, { label: 'Payroll', value: 268 },
+                    { label: 'Access & Auth', value: 195 }, { label: 'Hardware', value: 412 }, { label: 'Others', value: 145 }
+                ];
+                if (secCols > 0) {
+                    html += '<div class="hd-grid-secondary" style="grid-template-columns:repeat(' + secCols + ', minmax(0, 1fr))">';
+                    if (showSla) {
+                        html += '<div class="hd-card">' +
+                            '<div class="hd-card-header">' +
+                                '<div class="hd-card-title-group">' +
+                                    '<span class="hd-card-title"><span class="material-symbols-outlined" style="color:#10b981">verified</span> SLA Compliance</span>' +
+                                    '<span class="hd-card-sub">Service target benchmarks</span>' +
+                                '</div>' +
+                                '<div class="hd-card-ctrls"><button class="hd-btn-select">Target 95%</button></div>' +
                             '</div>' +
-                            '<div class="hd-card-ctrls"><button class="hd-btn-select">Target 95%</button></div>' +
-                        '</div>' +
-                        '<div style="position:relative;height:170px;display:flex;align-items:center;justify-content:center">' +
-                            '<canvas id="hdChartSla" style="max-height:160px"></canvas>' +
-                            '<div class="hd-sla-center">' +
-                                '<div class="hd-sla-pct">80.5%</div>' +
-                                '<div style="font-size:11px;color:#059669;font-weight:700;text-transform:uppercase;letter-spacing:0.04em">Compliance</div>' +
+                            '<div style="position:relative;height:170px;display:flex;align-items:center;justify-content:center">' +
+                                '<canvas id="hdChartSla" style="max-height:160px"></canvas>' +
+                                '<div class="hd-sla-center">' +
+                                    '<div class="hd-sla-pct anim-num">' + slaLivePct.toFixed(1) + '%</div>' +
+                                    '<div style="font-size:11px;color:#059669;font-weight:700;text-transform:uppercase;letter-spacing:0.04em">Compliance</div>' +
+                                '</div>' +
                             '</div>' +
-                        '</div>' +
-                        '<div class="hd-sla-list">' +
-                            '<div class="hd-sla-item"><span><span class="hd-dot" style="background:#10b981"></span> First Response SLA</span> <span class="hd-badge green">98.2%</span></div>' +
-                            '<div class="hd-sla-item"><span><span class="hd-dot" style="background:#10b981"></span> Resolution SLA</span> <span class="hd-badge green">92.8%</span></div>' +
-                            '<div class="hd-sla-item"><span><span class="hd-dot" style="background:#f97316"></span> Escalation Response</span> <span class="hd-badge coral">89.5%</span></div>' +
-                        '</div>' +
-                    '</div>' +
-                    '<div class="hd-card">' +
-                        '<div class="hd-card-header">' +
-                            '<div class="hd-card-title-group">' +
-                                '<span class="hd-card-title"><span class="material-symbols-outlined" style="color:#0284c7">stacked_bar_chart</span> Backlog Growth</span>' +
-                                '<span class="hd-card-sub">Pending work accumulation rate</span>' +
+                            '<div class="hd-sla-list">' +
+                                '<div class="hd-sla-item"><span><span class="hd-dot" style="background:#10b981"></span> First Response SLA</span> <span class="hd-badge green">98.2%</span></div>' +
+                                '<div class="hd-sla-item"><span><span class="hd-dot" style="background:#10b981"></span> Resolution SLA</span> <span class="hd-badge green">' + slaLivePct.toFixed(1) + '%</span></div>' +
+                                '<div class="hd-sla-item"><span><span class="hd-dot" style="background:#f97316"></span> Escalation Response</span> <span class="hd-badge coral">89.5%</span></div>' +
                             '</div>' +
-                            '<div class="hd-card-ctrls"><button class="hd-btn-select">7-Day Run</button></div>' +
-                        '</div>' +
-                        '<div style="position:relative;height:180px;width:100%"><canvas id="hdChartBacklog"></canvas></div>' +
-                        '<div class="hd-backlog-footer">' +
-                            '<span class="material-symbols-outlined" style="font-size:16px">trending_up</span> +12% Net backlog growth vs last week' +
-                        '</div>' +
-                    '</div>' +
-                    '<div class="hd-card">' +
-                        '<div class="hd-card-header">' +
-                            '<div class="hd-card-title-group">' +
-                                '<span class="hd-card-title"><span class="material-symbols-outlined" style="color:#8b5cf6">category</span> Category Distribution</span>' +
-                                '<span class="hd-card-sub">Departmental demand breakdown</span>' +
+                        '</div>';
+                    }
+                    if (showBacklog) {
+                        html += '<div class="hd-card">' +
+                            '<div class="hd-card-header">' +
+                                '<div class="hd-card-title-group">' +
+                                    '<span class="hd-card-title"><span class="material-symbols-outlined" style="color:#0284c7">stacked_bar_chart</span> Backlog Growth</span>' +
+                                    '<span class="hd-card-sub">Pending work accumulation rate</span>' +
+                                '</div>' +
+                                '<div class="hd-card-ctrls"><button class="hd-btn-select">7-Day Run</button></div>' +
                             '</div>' +
-                            '<div class="hd-card-ctrls"><button class="hd-btn-select">Top 6</button></div>' +
-                        '</div>' +
-                        '<div style="position:relative;height:140px;width:100%"><canvas id="hdChartCategory"></canvas></div>' +
-                        '<div class="hd-category-grid">' +
-                            '<div class="hd-cat-box"><div class="hd-cat-label">IT Support</div><div class="hd-cat-val" style="color:#f97316">485</div></div>' +
-                            '<div class="hd-cat-box"><div class="hd-cat-label">HR Operations</div><div class="hd-cat-val" style="color:#10b981">342</div></div>' +
-                            '<div class="hd-cat-box"><div class="hd-cat-label">Payroll</div><div class="hd-cat-val" style="color:#f59e0b">268</div></div>' +
-                            '<div class="hd-cat-box"><div class="hd-cat-label">Access & Auth</div><div class="hd-cat-val" style="color:#0284c7">195</div></div>' +
-                            '<div class="hd-cat-box"><div class="hd-cat-label">Hardware</div><div class="hd-cat-val" style="color:#ef4444">412</div></div>' +
-                            '<div class="hd-cat-box"><div class="hd-cat-label">Others</div><div class="hd-cat-val" style="color:#8b5cf6">145</div></div>' +
-                        '</div>' +
-                    '</div>' +
-                '</div>';
+                            '<div style="position:relative;height:180px;width:100%"><canvas id="hdChartBacklog"></canvas></div>' +
+                            '<div class="hd-backlog-footer">' +
+                                '<span class="material-symbols-outlined" style="font-size:16px">trending_up</span> +12% Net backlog growth vs last week' +
+                            '</div>' +
+                        '</div>';
+                    }
+                    if (showCat) {
+                        html += '<div class="hd-card">' +
+                            '<div class="hd-card-header">' +
+                                '<div class="hd-card-title-group">' +
+                                    '<span class="hd-card-title"><span class="material-symbols-outlined" style="color:#8b5cf6">category</span> Category Distribution</span>' +
+                                    '<span class="hd-card-sub">Departmental demand breakdown</span>' +
+                                '</div>' +
+                                '<div class="hd-card-ctrls"><button class="hd-btn-select">Top ' + catItems.length + '</button></div>' +
+                            '</div>' +
+                            '<div style="position:relative;height:140px;width:100%"><canvas id="hdChartCategory"></canvas></div>' +
+                            '<div class="hd-category-grid">' +
+                                catItems.map(function (c, i) {
+                                    return '<div class="hd-cat-box"><div class="hd-cat-label">' + U.esc(c.label) + '</div><div class="hd-cat-val anim-num" style="color:' + catColors[i % catColors.length] + '">' + Number(c.value || 0) + '</div></div>';
+                                }).join('') +
+                            '</div>' +
+                        '</div>';
+                    }
+                    html += '</div>';
+                }
 
-                // Bottom Performance & Activity
-                html += '<div class="hd-grid-bottom">' +
-                    '<div class="hd-card">' +
-                        '<div class="hd-card-header">' +
-                            '<div class="hd-card-title-group">' +
-                                '<span class="hd-card-title"><span class="material-symbols-outlined" style="color:#ec4899">workspace_premium</span> Top Agent Performance</span>' +
-                                '<span class="hd-card-sub">Real-time productivity & SLA leaderboard</span>' +
+                // Bottom Performance & Activity (toggled & populated from Customise)
+                var showAgentsSec = ov.sections.agents !== false;
+                var showActivitySec = ov.sections.activity !== false;
+                if (showAgentsSec || showActivitySec) {
+                    html += '<div class="hd-grid-bottom"' + ((showAgentsSec && showActivitySec) ? '' : ' style="grid-template-columns:1fr"') + '>';
+                    if (showAgentsSec) {
+                        var liveAgentsHtml = '';
+                        if (isLive && agents.length) {
+                            liveAgentsHtml = agents.slice(0, 5).map(function (ag) {
+                                var totalAg = (ag.open || 0) + (ag.resolved || 0);
+                                var rPct = totalAg ? Math.round(((ag.resolved || 0) / totalAg) * 100) : 100;
+                                return '<div class="hd-agent-row">' +
+                                    '<div class="hd-agent-profile">' +
+                                        avatar(ag.name, 'sm') +
+                                        '<div><div class="hd-agent-name">' + U.esc(ag.name) + '</div><div class="hd-agent-rating"><span class="material-symbols-outlined mi star-ico">star</span> ' + (ag.csat || 4.8) + ' <span style="color:#94a3b8;font-weight:500">(' + U.esc(ag.department || 'Support') + ')</span></div></div>' +
+                                    '</div>' +
+                                    '<div class="hd-agent-stat"><div class="lbl">Avg Speed</div><div class="val">' + (ag.avgHrs || 0) + 'h</div></div>' +
+                                    '<div class="hd-agent-stat"><div class="lbl">Open / Closed</div><div class="val">' + (ag.open || 0) + '/' + (ag.resolved || 0) + '</div></div>' +
+                                    '<div class="hd-agent-progress-wrap">' +
+                                        '<div class="lbl">Resolution Rate <span>' + rPct + '%</span></div>' +
+                                        '<div class="hd-dots-bar"><div class="hd-dots-bar-fill anim-bar-fill" data-anim-w="' + rPct + '%" style="width:0%"></div></div>' +
+                                    '</div>' +
+                                '</div>';
+                            }).join('');
+                        }
+                        html += '<div class="hd-card">' +
+                            '<div class="hd-card-header">' +
+                                '<div class="hd-card-title-group">' +
+                                    '<span class="hd-card-title"><span class="material-symbols-outlined" style="color:#ec4899">workspace_premium</span> Top Agent Performance</span>' +
+                                    '<span class="hd-card-sub">' + (isLive ? 'Live team productivity & resolution leaderboard' : 'Real-time productivity & SLA leaderboard') + '</span>' +
+                                '</div>' +
+                                '<div class="hd-card-ctrls"><button class="hd-btn-select" onclick="location.hash=\'#reports\'">Leaderboard</button></div>' +
                             '</div>' +
-                            '<div class="hd-card-ctrls"><button class="hd-btn-select">Leaderboard</button></div>' +
-                        '</div>' +
-                        '<div class="hd-agent-table">' +
-                            '<div class="hd-agent-row">' +
-                                '<div class="hd-agent-profile">' +
-                                    '<img class="hd-agent-avatar" src="https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&auto=format&fit=crop&q=80" alt="Michael">' +
-                                    '<div><div class="hd-agent-name">Michael Johnson</div><div class="hd-agent-rating"><span class="material-symbols-outlined mi star-ico">star</span> 4.8 <span style="color:#94a3b8;font-weight:500">(142 reviews)</span></div></div>' +
+                            '<div class="hd-agent-table">' + (liveAgentsHtml ||
+                                '<div class="hd-agent-row">' +
+                                    '<div class="hd-agent-profile">' +
+                                        '<img class="hd-agent-avatar" src="https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&auto=format&fit=crop&q=80" alt="Michael">' +
+                                        '<div><div class="hd-agent-name">Michael Johnson</div><div class="hd-agent-rating"><span class="material-symbols-outlined mi star-ico">star</span> 4.8 <span style="color:#94a3b8;font-weight:500">(142 reviews)</span></div></div>' +
+                                    '</div>' +
+                                    '<div class="hd-agent-stat"><div class="lbl">Avg Speed</div><div class="val">1.6h</div></div>' +
+                                    '<div class="hd-agent-stat"><div class="lbl">Assigned/Closed</div><div class="val">42/68</div></div>' +
+                                    '<div class="hd-agent-progress-wrap"><div class="lbl">Resolution Rate <span>95%</span></div><div class="hd-dots-bar"><div class="hd-dots-bar-fill" style="width:95%"></div></div></div>' +
                                 '</div>' +
-                                '<div class="hd-agent-stat"><div class="lbl">Avg Speed</div><div class="val">1.6h</div></div>' +
-                                '<div class="hd-agent-stat"><div class="lbl">Assigned/Closed</div><div class="val">42/68</div></div>' +
-                                '<div class="hd-agent-progress-wrap">' +
-                                    '<div class="lbl">Resolution Rate <span>95%</span></div>' +
-                                    '<div class="hd-dots-bar"><div class="hd-dots-bar-fill" style="width:95%"></div></div>' +
-                                '</div>' +
+                                '<div class="hd-agent-row">' +
+                                    '<div class="hd-agent-profile">' +
+                                        '<img class="hd-agent-avatar" src="https://images.unsplash.com/photo-1517841905240-472988babdf9?w=100&auto=format&fit=crop&q=80" alt="Emily">' +
+                                        '<div><div class="hd-agent-name">Emily Davis</div><div class="hd-agent-rating"><span class="material-symbols-outlined mi star-ico">star</span> 4.9 <span style="color:#94a3b8;font-weight:500">(98 reviews)</span></div></div>' +
+                                    '</div>' +
+                                    '<div class="hd-agent-stat"><div class="lbl">Avg Speed</div><div class="val">1.4h</div></div>' +
+                                    '<div class="hd-agent-stat"><div class="lbl">Assigned/Closed</div><div class="val">38/62</div></div>' +
+                                    '<div class="hd-agent-progress-wrap"><div class="lbl">Resolution Rate <span>95%</span></div><div class="hd-dots-bar"><div class="hd-dots-bar-fill" style="width:95%"></div></div></div>' +
+                                '</div>') +
                             '</div>' +
-                            '<div class="hd-agent-row">' +
-                                '<div class="hd-agent-profile">' +
-                                    '<img class="hd-agent-avatar" src="https://images.unsplash.com/photo-1517841905240-472988babdf9?w=100&auto=format&fit=crop&q=80" alt="Emily">' +
-                                    '<div><div class="hd-agent-name">Emily Davis</div><div class="hd-agent-rating"><span class="material-symbols-outlined mi star-ico">star</span> 4.9 <span style="color:#94a3b8;font-weight:500">(98 reviews)</span></div></div>' +
+                        '</div>';
+                    }
+                    if (showActivitySec) {
+                        var liveFeedHtml = '';
+                        if (isLive && feed.length) {
+                            liveFeedHtml = feed.slice(0, 6).map(function (ev) {
+                                return '<div class="hd-act-item">' +
+                                    '<div class="hd-act-icon blue"><span class="material-symbols-outlined">bolt</span></div>' +
+                                    '<div class="hd-act-content">' +
+                                        '<div class="hd-act-title"><b>' + U.esc(ev.user || 'System') + '</b> · ' + U.esc(ev.action || 'Update') + '</div>' +
+                                        '<div class="hd-act-desc">' + U.esc(ev.text || '') + '</div>' +
+                                        '<div class="hd-act-time"><span class="material-symbols-outlined">schedule</span> ' + U.esc(ev.time || U.ago(ev.ts)) + '</div>' +
+                                    '</div>' +
+                                '</div>';
+                            }).join('');
+                        }
+                        html += '<div class="hd-card">' +
+                            '<div class="hd-card-header">' +
+                                '<div class="hd-card-title-group">' +
+                                    '<span class="hd-card-title"><span class="material-symbols-outlined" style="color:#3b82f6">history</span> Live Activity Stream</span>' +
+                                    '<span class="hd-card-sub">' + (isLive ? 'Live audit & team event log' : 'Real-time team actions & updates') + '</span>' +
                                 '</div>' +
-                                '<div class="hd-agent-stat"><div class="lbl">Avg Speed</div><div class="val">1.4h</div></div>' +
-                                '<div class="hd-agent-stat"><div class="lbl">Assigned/Closed</div><div class="val">38/62</div></div>' +
-                                '<div class="hd-agent-progress-wrap">' +
-                                    '<div class="lbl">Resolution Rate <span>95%</span></div>' +
-                                    '<div class="hd-dots-bar"><div class="hd-dots-bar-fill" style="width:95%"></div></div>' +
-                                '</div>' +
+                                '<div class="hd-card-ctrls"><button class="hd-btn-select">Real-time</button></div>' +
                             '</div>' +
-                            '<div class="hd-agent-row">' +
-                                '<div class="hd-agent-profile">' +
-                                    '<img class="hd-agent-avatar" src="https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=100&auto=format&fit=crop&q=80" alt="Robert">' +
-                                    '<div><div class="hd-agent-name">Robert Martinez</div><div class="hd-agent-rating"><span class="material-symbols-outlined mi star-ico">star</span> 4.7 <span style="color:#94a3b8;font-weight:500">(115 reviews)</span></div></div>' +
-                                '</div>' +
-                                '<div class="hd-agent-stat"><div class="lbl">Avg Speed</div><div class="val">2.1h</div></div>' +
-                                '<div class="hd-agent-stat"><div class="lbl">Assigned/Closed</div><div class="val">51/74</div></div>' +
-                                '<div class="hd-agent-progress-wrap">' +
-                                    '<div class="lbl">Resolution Rate <span>85%</span></div>' +
-                                    '<div class="hd-dots-bar"><div class="hd-dots-bar-fill" style="width:85%"></div></div>' +
-                                '</div>' +
+                            '<div class="hd-activity-list">' + (liveFeedHtml ||
+                                '<div class="hd-act-item"><div class="hd-act-icon orange"><span class="material-symbols-outlined">chat_bubble</span></div><div class="hd-act-content"><div class="hd-act-title"><b>No live events yet</b></div><div class="hd-act-desc">Actions will stream here automatically.</div></div></div>') +
                             '</div>' +
-                            '<div class="hd-agent-row">' +
-                                '<div class="hd-agent-profile">' +
-                                    '<img class="hd-agent-avatar" src="https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=100&auto=format&fit=crop&q=80" alt="Megan">' +
-                                    '<div><div class="hd-agent-name">Megan Walker</div><div class="hd-agent-rating"><span class="material-symbols-outlined mi star-ico">star</span> 4.8 <span style="color:#94a3b8;font-weight:500">(89 reviews)</span></div></div>' +
-                                '</div>' +
-                                '<div class="hd-agent-stat"><div class="lbl">Avg Speed</div><div class="val">1.9h</div></div>' +
-                                '<div class="hd-agent-stat"><div class="lbl">Assigned/Closed</div><div class="val">29/44</div></div>' +
-                                '<div class="hd-agent-progress-wrap">' +
-                                    '<div class="lbl">Resolution Rate <span>80%</span></div>' +
-                                    '<div class="hd-dots-bar"><div class="hd-dots-bar-fill" style="width:80%"></div></div>' +
-                                '</div>' +
-                            '</div>' +
-                        '</div>' +
-                    '</div>' +
-                    '<div class="hd-card">' +
-                        '<div class="hd-card-header">' +
-                            '<div class="hd-card-title-group">' +
-                                '<span class="hd-card-title"><span class="material-symbols-outlined" style="color:#3b82f6">history</span> Live Activity Stream</span>' +
-                                '<span class="hd-card-sub">Real-time team actions & updates</span>' +
-                            '</div>' +
-                            '<div class="hd-card-ctrls"><button class="hd-btn-select">Real-time</button></div>' +
-                        '</div>' +
-                        '<div class="hd-activity-list">' +
-                            '<div class="hd-act-item">' +
-                                '<div class="hd-act-icon orange"><span class="material-symbols-outlined">chat_bubble</span></div>' +
-                                '<div class="hd-act-content">' +
-                                    '<div class="hd-act-title"><b>Michael Chen</b> replied to <a href="#tickets" style="font-weight:700;color:#0284c7">#TKT-1247</a></div>' +
-                                    '<div class="hd-act-desc">Added troubleshooting steps for connect...</div>' +
-                                    '<div class="hd-act-time"><span class="material-symbols-outlined">schedule</span> 5 min ago</div>' +
-                                '</div>' +
-                            '</div>' +
-                            '<div class="hd-act-item">' +
-                                '<div class="hd-act-icon blue"><span class="material-symbols-outlined">person</span></div>' +
-                                '<div class="hd-act-content">' +
-                                    '<div class="hd-act-title">New ticket assigned to <b>Sarah Johnson</b></div>' +
-                                    '<div class="hd-act-desc"><a href="#tickets" style="font-weight:700;color:#0284c7">#TKT-1248</a>: Network connectivity issues</div>' +
-                                    '<div class="hd-act-time"><span class="material-symbols-outlined">schedule</span> 12 min ago</div>' +
-                                '</div>' +
-                            '</div>' +
-                            '<div class="hd-act-item">' +
-                                '<div class="hd-act-icon green"><span class="material-symbols-outlined">task_alt</span></div>' +
-                                '<div class="hd-act-content">' +
-                                    '<div class="hd-act-title"><a href="#tickets" style="font-weight:700;color:#059669">#TKT-1240</a> marked as resolved</div>' +
-                                    '<div class="hd-act-desc">Password reset completed successfully</div>' +
-                                    '<div class="hd-act-time"><span class="material-symbols-outlined">schedule</span> 34 min ago</div>' +
-                                '</div>' +
-                            '</div>' +
-                            '<div class="hd-act-item">' +
-                                '<div class="hd-act-icon red"><span class="material-symbols-outlined">warning</span></div>' +
-                                '<div class="hd-act-content">' +
-                                    '<div class="hd-act-title"><b style="color:#dc2626">SLA deadline approaching</b></div>' +
-                                    '<div class="hd-act-desc"><a href="#tickets" style="font-weight:700;color:#dc2626">#TKT-1239</a> has 2 hours remaining</div>' +
-                                    '<div class="hd-act-time"><span class="material-symbols-outlined">schedule</span> 45 min ago</div>' +
-                                '</div>' +
-                            '</div>' +
-                        '</div>' +
-                        '<button class="hd-btn-all" onclick="location.hash=\'#audit\'"><span class="material-symbols-outlined" style="font-size:16px;vertical-align:text-bottom">open_in_new</span> View Full Audit Trail</button>' +
-                    '</div>' +
-                '</div>';
+                            '<button class="hd-btn-all" onclick="location.hash=\'#audit\'"><span class="material-symbols-outlined" style="font-size:16px;vertical-align:text-bottom">open_in_new</span> View Full Audit Trail</button>' +
+                        '</div>';
+                    }
+                    html += '</div>';
+                }
 
             } else if (curTab === 'management') {
                 // ==================== TAB 2: MANAGEMENT DASHBOARD ====================
@@ -535,19 +552,25 @@
             html += '</div>'; // End hd-dash-container
             view().innerHTML = html;
 
-            // Initialize charts based on active tab
+            // Initialize charts & count-up animations based on active tab
             setTimeout(function () {
+                if (window.AnimFX) AnimFX.run(view());
                 if (curTab === 'smart') {
-                    Views.Dashboard.initSmartCharts(d);
+                    Views.Dashboard.initSmartCharts(d, ov);
                 } else if (curTab === 'widgets') {
                     Views.Dashboard.initWidgetCharts(d);
                     Views.Dashboard.enableDrag();
                 }
-            }, 50);
+            }, 40);
         },
 
-        initSmartCharts: function (d) {
+        initSmartCharts: function (d, ov) {
             if (!window.Chart) return;
+            var isLive = !ov || ov.dataMode !== 'demo';
+            var liveTrend = (isLive && Array.isArray(d.trend) && d.trend.length) ? d.trend : null;
+            var liveStatus = (isLive && Array.isArray(d.byStatus) && d.byStatus.length) ? d.byStatus : null;
+            var liveCat = (isLive && Array.isArray(d.byDepartment) && d.byDepartment.length) ? d.byDepartment : null;
+            var liveSlaPct = (isLive && d.kpis && d.kpis.slaCompliance !== undefined) ? Number(d.kpis.slaCompliance) : 80.5;
 
             // Chart 1: Ticket Trends
             var ctxTrends = document.getElementById('hdChartTrends');
@@ -555,11 +578,11 @@
                 new Chart(ctxTrends, {
                     type: 'line',
                     data: {
-                        labels: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'],
+                        labels: liveTrend ? liveTrend.map(function (x) { return x.label; }) : ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'],
                         datasets: [
                             {
                                 label: 'Created',
-                                data: [120, 190, 160, 210, 240, 180, 220],
+                                data: liveTrend ? liveTrend.map(function (x) { return Number(x.created || 0); }) : [120, 190, 160, 210, 240, 180, 220],
                                 borderColor: '#f97316',
                                 backgroundColor: 'rgba(249, 115, 22, 0.08)',
                                 borderWidth: 3,
@@ -573,7 +596,7 @@
                             },
                             {
                                 label: 'Resolved',
-                                data: [100, 140, 130, 180, 210, 160, 190],
+                                data: liveTrend ? liveTrend.map(function (x) { return Number(x.resolved || 0); }) : [100, 140, 130, 180, 210, 160, 190],
                                 borderColor: '#10b981',
                                 backgroundColor: 'rgba(16, 185, 129, 0.04)',
                                 borderWidth: 3,
@@ -590,6 +613,17 @@
                     options: {
                         responsive: true,
                         maintainAspectRatio: false,
+                        animation: {
+                            duration: 950,
+                            easing: 'easeOutQuart'
+                        },
+                        transitions: {
+                            active: { animation: { duration: 220 } }
+                        },
+                        interaction: { mode: 'index', intersect: false },
+                        elements: {
+                            point: { hoverRadius: 8, hoverBorderWidth: 3 }
+                        },
                         plugins: {
                             legend: { display: false },
                             tooltip: {
@@ -597,7 +631,8 @@
                                 titleFont: { size: 12, weight: '700' },
                                 bodyFont: { size: 12 },
                                 padding: 10,
-                                cornerRadius: 8
+                                cornerRadius: 8,
+                                displayColors: true
                             }
                         },
                         scales: {
@@ -620,17 +655,17 @@
             // Chart 2: Tickets By Status
             var ctxStatus = document.getElementById('hdChartStatus');
             if (ctxStatus) {
-                new Chart(ctxStatus, {
+                var statusChart = new Chart(ctxStatus, {
                     type: 'doughnut',
                     data: {
-                        labels: ['Open', 'In Progress', 'On Hold', 'Resolved/Closed'],
+                        labels: liveStatus ? liveStatus.map(function (x) { return x.label; }) : ['Open', 'In Progress', 'On Hold', 'Resolved/Closed'],
                         datasets: [
                             {
-                                data: [342, 185, 67, 2253],
-                                backgroundColor: ['#f97316', '#0284c7', '#f59e0b', '#10b981'],
+                                data: liveStatus ? liveStatus.map(function (x) { return Number(x.value || 0); }) : [342, 185, 67, 2253],
+                                backgroundColor: ['#f97316', '#0284c7', '#f59e0b', '#10b981', '#8b5cf6', '#ef4444'],
                                 borderWidth: 3,
                                 borderColor: '#ffffff',
-                                hoverOffset: 4
+                                hoverOffset: 10
                             }
                         ]
                     },
@@ -638,6 +673,12 @@
                         responsive: true,
                         maintainAspectRatio: false,
                         cutout: '76%',
+                        animation: {
+                            animateRotate: true,
+                            animateScale: true,
+                            duration: 950,
+                            easing: 'easeOutCubic'
+                        },
                         plugins: {
                             legend: { display: false },
                             tooltip: {
@@ -650,6 +691,20 @@
                         }
                     }
                 });
+
+                // Interactive hover sync: hovering a status legend row pops its donut slice
+                [].forEach.call(document.querySelectorAll('.hd-status-row'), function (row, idx) {
+                    row.addEventListener('mouseenter', function () {
+                        statusChart.setActiveElements([{ datasetIndex: 0, index: idx }]);
+                        statusChart.tooltip.setActiveElements([{ datasetIndex: 0, index: idx }]);
+                        statusChart.update();
+                    });
+                    row.addEventListener('mouseleave', function () {
+                        statusChart.setActiveElements([]);
+                        statusChart.tooltip.setActiveElements([]);
+                        statusChart.update();
+                    });
+                });
             }
 
             // Chart 3: SLA Compliance
@@ -659,17 +714,24 @@
                     type: 'doughnut',
                     data: {
                         datasets: [{
-                            data: [80.5, 19.5],
+                            data: [liveSlaPct, Math.max(0, Math.round((100 - liveSlaPct) * 10) / 10)],
                             backgroundColor: ['#10b981', '#f1f5f9'],
                             borderWidth: 0,
                             circumference: 240,
-                            rotation: 240
+                            rotation: 240,
+                            hoverOffset: 4
                         }]
                     },
                     options: {
                         responsive: true,
                         maintainAspectRatio: false,
                         cutout: '80%',
+                        animation: {
+                            animateRotate: true,
+                            animateScale: true,
+                            duration: 1050,
+                            easing: 'easeOutQuart'
+                        },
                         plugins: { legend: { display: false }, tooltip: { enabled: false } }
                     }
                 });
@@ -685,6 +747,7 @@
                         datasets: [{
                             data: [100, 280, 320, 410, 480, 520, 580],
                             backgroundColor: ['#e0f2fe', '#bae6fd', '#7dd3fc', '#38bdf8', '#0ea5e9', '#0284c7', '#0369a1'],
+                            hoverBackgroundColor: '#D94F1E',
                             borderRadius: 6,
                             barPercentage: 0.65
                         }]
@@ -692,6 +755,13 @@
                     options: {
                         responsive: true,
                         maintainAspectRatio: false,
+                        animation: {
+                            duration: 750,
+                            easing: 'easeOutQuart',
+                            delay: function (ctx) {
+                                return ctx.type === 'data' && ctx.mode === 'default' ? ctx.dataIndex * 75 : 0;
+                            }
+                        },
                         plugins: {
                             legend: { display: false },
                             tooltip: {
@@ -716,20 +786,27 @@
                 new Chart(ctxCat, {
                     type: 'doughnut',
                     data: {
-                        labels: ['IT Support', 'HR', 'Payroll', 'Access', 'Hardware', 'Other'],
+                        labels: liveCat ? liveCat.map(function (x) { return x.label; }) : ['IT Support', 'HR', 'Payroll', 'Access', 'Hardware', 'Other'],
                         datasets: [{
-                            data: [485, 342, 268, 195, 412, 145],
+                            data: liveCat ? liveCat.map(function (x) { return Number(x.value || 0); }) : [485, 342, 268, 195, 412, 145],
                             backgroundColor: ['#f97316', '#10b981', '#f59e0b', '#0284c7', '#ef4444', '#8b5cf6'],
                             borderWidth: 3,
                             borderColor: '#ffffff',
                             circumference: 180,
-                            rotation: 270
+                            rotation: 270,
+                            hoverOffset: 10
                         }]
                     },
                     options: {
                         responsive: true,
                         maintainAspectRatio: false,
                         cutout: '72%',
+                        animation: {
+                            animateRotate: true,
+                            animateScale: true,
+                            duration: 950,
+                            easing: 'easeOutCubic'
+                        },
                         plugins: {
                             legend: { display: false },
                             tooltip: {
@@ -759,7 +836,7 @@
                             { label: 'Re-opened', data: data.map(function(t) { return t.reopened; }), borderColor: '#f59e0b', tension: 0.4 }
                         ]
                     },
-                    options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'bottom' } }, interaction: { mode: 'index', intersect: false } }
+                    options: { responsive: true, maintainAspectRatio: false, animation: { duration: 900, easing: 'easeOutQuart' }, plugins: { legend: { position: 'bottom' } }, interaction: { mode: 'index', intersect: false } }
                 });
             });
             [].forEach.call(document.querySelectorAll('.cjs-donut'), function(cvs) {
@@ -768,9 +845,9 @@
                     type: 'doughnut',
                     data: {
                         labels: data.map(function(t) { return t.label; }),
-                        datasets: [{ data: data.map(function(t) { return t.value; }), backgroundColor: ['#4f46e5', '#0ea5e9', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#ec4899', '#14b8a6', '#94a3b8'], borderWidth: 0 }]
+                        datasets: [{ data: data.map(function(t) { return t.value; }), backgroundColor: ['#4f46e5', '#0ea5e9', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#ec4899', '#14b8a6', '#94a3b8'], borderWidth: 0, hoverOffset: 8 }]
                     },
-                    options: { responsive: true, maintainAspectRatio: false, cutout: '70%', plugins: { legend: { position: 'right' } } }
+                    options: { responsive: true, maintainAspectRatio: false, cutout: '70%', animation: { animateRotate: true, animateScale: true, duration: 900, easing: 'easeOutCubic' }, plugins: { legend: { position: 'right' } } }
                 });
             });
         },
@@ -799,7 +876,9 @@
         },
 
         saveOrder: function () {
-            API.call('saveDashboardLayout', { widgets: (S.layout || {}).widgets || [] }).then(function (r) { S.layout = r; UI.ok('Dashboard layout saved'); }).catch(UI.err);
+            var payload = { widgets: (S.layout || {}).widgets || [], overview: Views.Dashboard.getOverviewCfg() };
+            try { localStorage.setItem('hd_dash_layout', JSON.stringify(payload)); } catch (e) {}
+            API.call('saveDashboardLayout', payload).then(function (r) { S.layout = r; UI.ok('Dashboard layout saved'); }).catch(UI.err);
         },
 
         removeWidget: function (i) {
@@ -807,36 +886,244 @@
             Views.Dashboard.paint(); Views.Dashboard.saveOrder();
         },
 
+        _custTab: 'overview',
+        _custDraftWidgets: [],
+
+        switchCustomizeTab: function (tab) {
+            Views.Dashboard._custTab = tab;
+            var ov = document.getElementById('dcTabOverview');
+            var wg = document.getElementById('dcTabWidgets');
+            var bOv = document.getElementById('dcBtnOverview');
+            var bWg = document.getElementById('dcBtnWidgets');
+            if (ov) ov.style.display = tab === 'overview' ? 'block' : 'none';
+            if (wg) wg.style.display = tab === 'widgets' ? 'block' : 'none';
+            if (bOv) bOv.classList.toggle('active', tab === 'overview');
+            if (bWg) bWg.classList.toggle('active', tab === 'widgets');
+        },
+
+        _renderCustWidgetRows: function () {
+            var box = document.getElementById('dcWidgetRows');
+            if (!box) return;
+            var list = Views.Dashboard._custDraftWidgets || [];
+            var dataSources = [
+                { k: 'kpis', l: 'KPI Metrics' },
+                { k: 'trend', l: 'Volume Trend' },
+                { k: 'byStatus', l: 'By Status' },
+                { k: 'byPriority', l: 'By Priority' },
+                { k: 'byDepartment', l: 'By Department' },
+                { k: 'byAssignee', l: 'By Assignee' },
+                { k: 'needsAttention', l: 'Needs Attention' },
+                { k: 'csat', l: 'CSAT & NPS' },
+                { k: 'reopen', l: 'Re-opens' },
+                { k: 'liveFeed', l: 'Live Activity' }
+            ];
+            var types = [
+                { k: 'kpi', l: 'KPI Strip' },
+                { k: 'line', l: 'Line Chart' },
+                { k: 'donut', l: 'Donut Chart' },
+                { k: 'bar', l: 'Bar Chart' },
+                { k: 'table', l: 'Agent Table' },
+                { k: 'tickets', l: 'Ticket Queue' },
+                { k: 'csat', l: 'CSAT Gauges' },
+                { k: 'reopen', l: 'Re-open Card' },
+                { k: 'feed', l: 'Activity Feed' }
+            ];
+            box.innerHTML = list.map(function (w, idx) {
+                return '<div class="dc-w-row">' +
+                    '<input type="checkbox" class="dc-w-chk" data-idx="' + idx + '"' + (w.enabled !== false ? ' checked' : '') + ' title="Show widget">' +
+                    '<input type="text" class="dc-w-title" data-idx="' + idx + '" value="' + U.esc(w.title || '') + '" placeholder="Widget title">' +
+                    '<select class="dc-w-type" data-idx="' + idx + '">' +
+                        types.map(function (t) { return '<option value="' + t.k + '"' + (w.type === t.k ? ' selected' : '') + '>' + t.l + '</option>'; }).join('') +
+                    '</select>' +
+                    '<select class="dc-w-src" data-idx="' + idx + '">' +
+                        dataSources.map(function (s) { return '<option value="' + s.k + '"' + ((w.source || '') === s.k ? ' selected' : '') + '>' + s.l + '</option>'; }).join('') +
+                    '</select>' +
+                    '<select class="dc-w-col" data-idx="' + idx + '">' +
+                        [3, 4, 6, 8, 12].map(function (n) { return '<option value="' + n + '"' + (Number(w.w || 6) === n ? ' selected' : '') + '>' + n + ' cols</option>'; }).join('') +
+                    '</select>' +
+                    '<div class="dc-w-btns">' +
+                        '<button type="button" class="btn sm ghost" onclick="Views.Dashboard._moveCustWidget(' + idx + ', -1)" ' + (idx === 0 ? 'disabled' : '') + ' title="Move up"><span class="material-symbols-outlined">arrow_upward</span></button>' +
+                        '<button type="button" class="btn sm ghost" onclick="Views.Dashboard._moveCustWidget(' + idx + ', 1)" ' + (idx === list.length - 1 ? 'disabled' : '') + ' title="Move down"><span class="material-symbols-outlined">arrow_downward</span></button>' +
+                        '<button type="button" class="btn sm ghost" style="color:#dc2626" onclick="Views.Dashboard._delCustWidget(' + idx + ')" title="Remove widget"><span class="material-symbols-outlined">delete</span></button>' +
+                    '</div>' +
+                '</div>';
+            }).join('');
+        },
+
+        _syncCustDraft: function () {
+            var list = Views.Dashboard._custDraftWidgets || [];
+            document.querySelectorAll('#dcWidgetRows .dc-w-row').forEach(function (row, idx) {
+                if (!list[idx]) return;
+                var chk = row.querySelector('.dc-w-chk');
+                var ttl = row.querySelector('.dc-w-title');
+                var typ = row.querySelector('.dc-w-type');
+                var src = row.querySelector('.dc-w-src');
+                var col = row.querySelector('.dc-w-col');
+                list[idx].enabled = chk ? chk.checked : true;
+                list[idx].title = ttl ? (ttl.value.trim() || list[idx].title) : list[idx].title;
+                list[idx].type = typ ? typ.value : list[idx].type;
+                list[idx].source = src ? src.value : list[idx].source;
+                list[idx].w = col ? Number(col.value) : (list[idx].w || 6);
+            });
+        },
+
+        _moveCustWidget: function (idx, dir) {
+            Views.Dashboard._syncCustDraft();
+            var list = Views.Dashboard._custDraftWidgets;
+            var to = idx + dir;
+            if (to < 0 || to >= list.length) return;
+            var tmp = list[idx]; list[idx] = list[to]; list[to] = tmp;
+            Views.Dashboard._renderCustWidgetRows();
+        },
+
+        _delCustWidget: function (idx) {
+            Views.Dashboard._syncCustDraft();
+            Views.Dashboard._custDraftWidgets.splice(idx, 1);
+            Views.Dashboard._renderCustWidgetRows();
+        },
+
+        _addCustWidget: function () {
+            Views.Dashboard._syncCustDraft();
+            Views.Dashboard._custDraftWidgets.push({
+                id: 'custom_' + Date.now(),
+                title: 'Custom Chart',
+                type: 'bar',
+                source: 'byDepartment',
+                w: 6,
+                enabled: true
+            });
+            Views.Dashboard._renderCustWidgetRows();
+        },
+
         customize: function () {
             API.call('availableWidgets').then(function (r) {
-                var all = r.widgets, current = (S.layout || {}).widgets || [];
-                var body = '<p style="font-size:12.5px;color:#64748b;margin-top:0">Toggle widgets and set their width (out of 12 columns). Drag cards on the dashboard to reorder.</p>' +
-                    all.map(function (w) {
-                        var cur = current.filter(function (c) { return c.id === w.id; })[0] || w;
-                        return '<div style="display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid #f1f5f9">' +
-                            '<label class="check" style="margin:0;flex:1"><input type="checkbox" data-wid="' + w.id + '"' + (cur.enabled ? ' checked' : '') + '> <b>' + U.esc(w.title) + '</b> <span style="color:#94a3b8;font-size:11px">(' + w.type + ')</span></label>' +
-                            '<select data-ww="' + w.id + '" style="width:90px;padding:5px 8px;border:1px solid #e2e8f0;border-radius:7px">' +
-                            [3, 4, 6, 8, 12].map(function (n) { return '<option value="' + n + '"' + (Number(cur.w) === n ? ' selected' : '') + '>' + n + ' cols</option>'; }).join('') + '</select></div>';
-                    }).join('');
+                var all = (r && r.widgets) || [];
+                var curWidgets = (S.layout && Array.isArray(S.layout.widgets) && S.layout.widgets.length) ? S.layout.widgets : all;
+                var seen = {};
+                var merged = curWidgets.map(function (w) { seen[w.id] = true; return Object.assign({}, w); });
+                all.forEach(function (w) { if (!seen[w.id]) merged.push(Object.assign({}, w)); });
+                Views.Dashboard._custDraftWidgets = merged;
+
+                var ov = Views.Dashboard.getOverviewCfg();
+                var kpiCatalog = [
+                    { k: 'total', l: 'Total Tickets', d: 'All-time recorded cases' },
+                    { k: 'open', l: 'Open Tickets', d: 'Active pending cases' },
+                    { k: 'resolved', l: 'Resolved / Closed', d: 'Successfully completed' },
+                    { k: 'avgTime', l: 'Avg Resolution Time', d: 'Mean turnaround velocity' },
+                    { k: 'overdue', l: 'Overdue / SLA Breached', d: 'Past SLA deadline' },
+                    { k: 'agents', l: 'Active Support Agents', d: 'Staff in desk roster' },
+                    { k: 'unassigned', l: 'Unassigned Queue', d: 'Awaiting agent triage' },
+                    { k: 'urgent', l: 'Urgent / P1 Cases', d: 'Highest priority open' },
+                    { k: 'firstResp', l: 'Avg First Response', d: 'Initial reply speed' },
+                    { k: 'csat', l: 'CSAT Score', d: 'Avg customer rating / 5' },
+                    { k: 'nps', l: 'NPS Score', d: 'Net Promoter Score' }
+                ];
+                var sectionCatalog = [
+                    { k: 'trends', l: 'Ticket Trends (Line / Area)', ico: 'show_chart' },
+                    { k: 'status', l: 'Tickets By Status (Donut)', ico: 'donut_large' },
+                    { k: 'sla', l: 'SLA Compliance Gauge', ico: 'verified' },
+                    { k: 'backlog', l: 'Backlog Growth (Bar)', ico: 'stacked_bar_chart' },
+                    { k: 'category', l: 'Category Distribution', ico: 'category' },
+                    { k: 'agents', l: 'Top Agent Performance', ico: 'workspace_premium' },
+                    { k: 'activity', l: 'Live Activity Stream', ico: 'history' }
+                ];
+
+                var body = '<div class="dc-tabs">' +
+                    '<button type="button" id="dcBtnOverview" class="dc-tab active" onclick="Views.Dashboard.switchCustomizeTab(\'overview\')"><span class="material-symbols-outlined">dashboard</span> Overview &amp; Data</button>' +
+                    '<button type="button" id="dcBtnWidgets" class="dc-tab" onclick="Views.Dashboard.switchCustomizeTab(\'widgets\')"><span class="material-symbols-outlined">view_quilt</span> Widgets Builder (' + merged.length + ')</button>' +
+                '</div>' +
+
+                '<div id="dcTabOverview">' +
+                    '<div class="dc-grid-opts">' +
+                        '<div class="field" style="margin:0"><label>Data Source Mode</label>' +
+                            '<select id="dcDataMode">' +
+                                '<option value="live"' + (ov.dataMode === 'live' ? ' selected' : '') + '>Live Real Data (Tickets, CSAT, Agents)</option>' +
+                                '<option value="demo"' + (ov.dataMode === 'demo' ? ' selected' : '') + '>Demo Preview Data</option>' +
+                            '</select></div>' +
+                        '<div class="field" style="margin:0"><label>Alerts Banner</label>' +
+                            '<label class="set-toggle-row" style="padding:8px 12px;margin:0;border:1px solid var(--line);border-radius:10px">' +
+                                '<span style="font-size:12.5px;font-weight:600">Show SLA &amp; Unassigned Alerts</span>' +
+                                '<label class="toggle-switch"><input type="checkbox" id="dcShowAlerts"' + (ov.showAlerts ? ' checked' : '') + '><span class="slider"></span></label>' +
+                            '</label></div>' +
+                    '</div>' +
+
+                    '<div class="dc-sec-hdr"><span class="material-symbols-outlined">speed</span> KPI Cards (pick any live metrics to display)</div>' +
+                    '<div class="dc-chip-grid">' +
+                        kpiCatalog.map(function (item) {
+                            var on = ov.kpis.indexOf(item.k) >= 0;
+                            return '<label class="dc-check-card">' +
+                                '<input type="checkbox" class="dc-kpi-chk" value="' + item.k + '"' + (on ? ' checked' : '') + '>' +
+                                '<div><b>' + item.l + '</b><small>' + item.d + '</small></div>' +
+                            '</label>';
+                        }).join('') +
+                    '</div>' +
+
+                    '<div class="dc-sec-hdr"><span class="material-symbols-outlined">monitoring</span> Overview Charts &amp; Sections</div>' +
+                    '<div class="dc-chip-grid">' +
+                        sectionCatalog.map(function (sec) {
+                            var on = ov.sections[sec.k] !== false;
+                            return '<label class="dc-check-card">' +
+                                '<input type="checkbox" class="dc-sec-chk" value="' + sec.k + '"' + (on ? ' checked' : '') + '>' +
+                                '<div style="display:flex;align-items:center;gap:6px"><span class="material-symbols-outlined" style="font-size:16px;color:#D94F1E">' + sec.ico + '</span><b>' + sec.l + '</b></div>' +
+                            '</label>';
+                        }).join('') +
+                    '</div>' +
+                '</div>' +
+
+                '<div id="dcTabWidgets" style="display:none">' +
+                    '<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px;flex-wrap:wrap">' +
+                        '<span style="font-size:12.5px;color:#64748b">Rename, pick live data source, choose chart type, resize columns, reorder, or add custom widgets.</span>' +
+                        '<button type="button" class="btn sm primary" onclick="Views.Dashboard._addCustWidget()"><span class="material-symbols-outlined" style="font-size:15px">add</span> Add Widget</button>' +
+                    '</div>' +
+                    '<div class="dc-w-head"><span></span><span>Title</span><span>Chart Type</span><span>Data Source</span><span>Width</span><span>Order / Del</span></div>' +
+                    '<div id="dcWidgetRows" class="dc-w-list"></div>' +
+                '</div>';
+
                 UI.modal({
-                    title: '<span class="material-symbols-outlined">extension</span> Customise dashboard', body: body,
+                    title: '<span class="material-symbols-outlined">tune</span> Customise Dashboard &amp; Data',
+                    wide: true,
+                    body: body,
                     footer: [
-                        { label: 'Reset to default', cls: 'btn', fn: function () { API.call('resetDashboardLayout').then(function (r) { S.layout = r; UI.closeModal(); Views.Dashboard.paint(); UI.ok('Reset'); }); } },
+                        {
+                            label: 'Reset to Default', cls: 'btn', fn: function () {
+                                API.call('resetDashboardLayout').then(function (res) {
+                                    S.layout = res;
+                                    try { localStorage.removeItem('hd_dash_layout'); } catch (e) {}
+                                    UI.closeModal();
+                                    Views.Dashboard.paint();
+                                    UI.ok('Dashboard reset to default!');
+                                });
+                            }
+                        },
                         { label: 'Cancel', cls: 'btn', fn: UI.closeModal },
                         {
-                            label: 'Save layout', cls: 'btn primary', fn: function () {
-                                var widgets = [];
-                                all.forEach(function (w) {
-                                    var chk = document.querySelector('[data-wid="' + w.id + '"]');
-                                    var sel = document.querySelector('[data-ww="' + w.id + '"]');
-                                    var cur = ((S.layout || {}).widgets || []).filter(function (c) { return c.id === w.id; })[0] || w;
-                                    widgets.push({ id: w.id, title: w.title, type: w.type, w: Number(sel.value), h: cur.h || 3, enabled: chk.checked });
-                                });
-                                API.call('saveDashboardLayout', { widgets: widgets }).then(function (r) { S.layout = r; UI.closeModal(); Views.Dashboard.setTab('widgets'); UI.ok('Dashboard updated'); }).catch(UI.err);
+                            label: 'Save Dashboard', cls: 'btn primary', fn: function () {
+                                Views.Dashboard._syncCustDraft();
+                                var kpis = [];
+                                document.querySelectorAll('.dc-kpi-chk:checked').forEach(function (el) { kpis.push(el.value); });
+                                if (!kpis.length) return UI.err('Select at least one KPI card.');
+                                var sections = {};
+                                document.querySelectorAll('.dc-sec-chk').forEach(function (el) { sections[el.value] = el.checked; });
+                                var overview = {
+                                    showAlerts: !!(document.getElementById('dcShowAlerts') && document.getElementById('dcShowAlerts').checked),
+                                    dataMode: (document.getElementById('dcDataMode') && document.getElementById('dcDataMode').value) || 'live',
+                                    period: ov.period || 'weekly',
+                                    kpis: kpis,
+                                    sections: sections
+                                };
+                                var payload = { widgets: Views.Dashboard._custDraftWidgets, overview: overview };
+                                try { localStorage.setItem('hd_dash_layout', JSON.stringify(payload)); } catch (e) {}
+                                API.call('saveDashboardLayout', payload).then(function (res) {
+                                    S.layout = res;
+                                    UI.closeModal();
+                                    Views.Dashboard.paint();
+                                    UI.ok('Dashboard customization saved!');
+                                }).catch(UI.err);
                             }
                         }
                     ]
                 });
+                Views.Dashboard._renderCustWidgetRows();
             }).catch(UI.err);
         }
     };
@@ -844,7 +1131,7 @@
     /* ======================= TICKETS LIST ======================= */
     Views.Tickets = {
         scope: 'unresolved', // 'unresolved' | 'resolved' | 'mine'
-        filtersVisible: true,
+        filtersVisible: false,
 
         render: function (params) {
             var p = params || {};
@@ -863,7 +1150,7 @@
             // Cleanly reset filters on view switch so filters don't bleed between tabs
             S.tickets.filters = {
                 pageSize: 25,
-                sortBy: 'createdAt',
+                sortBy: isResolved ? 'resolvedTs' : 'createdTs',
                 sortDesc: true,
                 scope: Views.Tickets.scope,
                 page: 1
@@ -879,32 +1166,82 @@
                 f.assigneeId = 'me';
             }
 
-            view().innerHTML = Views.Tickets.controls() + '<div id="ticketTable">' + (window.Skeleton ? Skeleton.tickets(7) : loader('Loading ' + (isMine ? 'my' : (isResolved ? 'resolved' : 'unresolved')) + ' tickets…')) + '</div>';
+            view().innerHTML = '<div class="cbox-tickets-shell">' + Views.Tickets.controls() + '<div id="ticketTable" class="cbox-table-slot">' + (window.Skeleton ? Skeleton.tickets(7) : loader('Loading ' + (isMine ? 'my' : (isResolved ? 'resolved' : 'unresolved')) + ' tickets…')) + '</div></div>';
             Views.Tickets.bindControls();
             Views.Tickets.load();
         },
 
         controls: function () {
             var isResolved = Views.Tickets.scope === 'resolved';
-            var isMine = Views.Tickets.scope === 'mine';
             var f = S.tickets.filters;
-            var totalCount = isMine ? (S.tickets.total || 0) : (isResolved ? ((S.tickets.stats && typeof S.tickets.stats.resolved === 'number') ? S.tickets.stats.resolved : (S.tickets.total || 0)) : ((S.tickets.stats && typeof S.tickets.stats.unresolved === 'number') ? S.tickets.stats.unresolved : (S.tickets.total || 0)));
+            var frz = localStorage.getItem('hd_ticket_freeze') || 'none';
+            var hasFreeze = frz && frz !== 'none';
+            var curSort = f.sortBy || (isResolved ? 'resolvedTs' : 'createdTs');
+            var curDesc = f.sortDesc !== false;
 
-            var topBar = '<div class="cbox-ticket-header" style="justify-content:flex-end">' +
-                '<div class="cbox-ticket-controls">' +
-                    '<div class="cbox-count-badge" title="Total tickets in this view">Total <span id="cboxCountValue">' + totalCount + '</span></div>' +
-                    '<button class="cbox-btn-tool" onclick="Views.Tickets.exportCsv()"><span class="material-symbols-outlined mi">download</span> Export</button>' +
-                    '<button class="cbox-btn-tool" onclick="Views.Tickets.toggleFilterBar()"><span class="material-symbols-outlined mi">filter_list</span> Filters</button>' +
-                    '<button class="cbox-btn-tool" onclick="Views.Tickets.columnsModal()"><span class="material-symbols-outlined mi">view_column</span> Columns</button>' +
-                    '<button class="cbox-btn-tool" onclick="Views.Tickets.freezeModal()"><span class="material-symbols-outlined mi">lock</span> Freeze Column</button>' +
+            var sortOptions = [
+                { key: isResolved ? 'resolvedTs' : 'createdTs', desc: true, label: isResolved ? 'Recently Resolved' : 'Newest First', icon: 'schedule' },
+                { key: isResolved ? 'resolvedTs' : 'createdTs', desc: false, label: 'Oldest First', icon: 'history' },
+                { key: 'ticketNo', desc: true, label: 'Ticket No (High → Low)', icon: 'tag' },
+                { key: 'ticketNo', desc: false, label: 'Ticket No (Low → High)', icon: 'tag' },
+                { key: 'status', desc: false, label: 'Status (A → Z)', icon: 'published_with_changes' },
+                { key: 'priority', desc: true, label: 'Priority', icon: 'flag' },
+                { key: 'requesterName', desc: false, label: 'Customer (A → Z)', icon: 'person' },
+                { key: 'companyName', desc: false, label: 'Company (A → Z)', icon: 'apartment' },
+                { key: 'supportPersonName', desc: false, label: 'Assignee (A → Z)', icon: 'support_agent' }
+            ];
+            if (isResolved) {
+                sortOptions.splice(2, 0,
+                    { key: 'tatHours', desc: false, label: 'Fastest TAT', icon: 'bolt' },
+                    { key: 'tatHours', desc: true, label: 'Slowest TAT', icon: 'timer' }
+                );
+            }
+
+            var topBar = '<div class="cbox-ticket-header cbox-toolbar-v2">' +
+                '<div class="cbox-global-search-wrap' + (f.q ? ' has-value' : '') + '" id="cboxGlobalSearchWrap" title="Search tickets">' +
+                    '<span class="material-symbols-outlined gs-ico" onclick="var i=document.getElementById(\'fQ\');if(i)i.focus();">search</span>' +
+                    '<input type="text" id="fQ" class="cbox-global-search-input" placeholder="Search ticket #, customer, company…" value="' + U.esc(f.q || '') + '" autocomplete="off">' +
+                    '<button type="button" class="gs-clear-btn" id="fQClear" onclick="Views.Tickets.clearGlobalSearch()" title="Clear search" aria-label="Clear search">' +
+                        '<span class="material-symbols-outlined">close</span>' +
+                    '</button>' +
+                '</div>' +
+                '<div class="cbox-ticket-controls cbox-icon-toolbar">' +
+                    '<div class="cbox-sort-wrap">' +
+                        '<button type="button" class="cbox-btn-tool cbox-icon-btn" id="cmdSortToggle" onclick="Views.Tickets.toggleSortMenu(event)" title="Sort tickets" aria-label="Sort tickets">' +
+                            '<span class="material-symbols-outlined">swap_vert</span>' +
+                        '</button>' +
+                        '<div class="cbox-sort-popover" id="cboxSortMenu">' +
+                            '<div class="cbox-sort-title">Sort tickets by</div>' +
+                            sortOptions.map(function (opt) {
+                                var isAct = (curSort === opt.key && curDesc === opt.desc);
+                                return '<button type="button" class="cbox-sort-item' + (isAct ? ' active' : '') + '" onclick="Views.Tickets.applySort(\'' + opt.key + '\', ' + opt.desc + ')">' +
+                                    '<span class="material-symbols-outlined si-ico">' + opt.icon + '</span>' +
+                                    '<span class="si-lbl">' + opt.label + '</span>' +
+                                    (isAct ? '<span class="material-symbols-outlined si-chk">check</span>' : '') +
+                                '</button>';
+                            }).join('') +
+                        '</div>' +
+                    '</div>' +
+                    '<button type="button" class="cbox-btn-tool cbox-icon-btn' + (Views.Tickets.filtersVisible ? ' active' : '') + '" id="cmdFilterToggle" onclick="Views.Tickets.toggleFilterBar()" title="Toggle filters" aria-label="Toggle filters">' +
+                        '<span class="material-symbols-outlined">filter_list</span>' +
+                        '<span class="cbox-filter-dot" id="advFilterBadge" style="display:none">0</span>' +
+                    '</button>' +
+                    '<button type="button" class="cbox-btn-tool cbox-icon-btn" onclick="Views.Tickets.columnsModal()" title="Customize columns" aria-label="Customize columns">' +
+                        '<span class="material-symbols-outlined">view_column</span>' +
+                    '</button>' +
+                    '<button type="button" class="cbox-btn-tool cbox-icon-btn' + (hasFreeze ? ' active' : '') + '" id="cmdFreezeBtn" onclick="Views.Tickets.freezeModal()" title="' + (hasFreeze ? 'Frozen column active' : 'Freeze column') + '" aria-label="Freeze column">' +
+                        '<span class="material-symbols-outlined">' + (hasFreeze ? 'lock' : 'lock_open') + '</span>' +
+                    '</button>' +
+                    '<button type="button" class="cbox-btn-tool cbox-icon-btn" onclick="Views.Tickets.exportCsv()" title="Export CSV" aria-label="Export CSV">' +
+                        '<span class="material-symbols-outlined">download</span>' +
+                    '</button>' +
                 '</div>' +
             '</div>';
 
             var filterBar = '<div class="cbox-filter-matrix' + (Views.Tickets.filtersVisible ? '' : ' is-collapsed') + '" id="cboxFilterBox">';
 
             if (!isResolved) {
-                filterBar += '<div class="cbox-filter-row cbox-filter-row-7">' +
-                    '<div><input type="text" id="fQ" class="cbox-input" placeholder="Global Search" value="' + U.esc(f.q || '') + '"></div>' +
+                filterBar += '<div class="cbox-filter-row cbox-filter-row-6">' +
                     '<div><input type="text" id="fTicketNo" class="cbox-input" placeholder="Ticket No" value="' + U.esc(f.ticketNo || '') + '"></div>' +
                     '<div><select id="fStatus" class="cbox-select">' +
                         '<option value="">Status</option>' +
@@ -934,8 +1271,7 @@
                     '<div class="cbox-filter-actions"><button class="cbox-btn-clear" onclick="Views.Tickets.clearFilters()"><span class="material-symbols-outlined mi">filter_alt_off</span> Clear Filters</button></div>' +
                 '</div>';
             } else {
-                filterBar += '<div class="cbox-filter-row cbox-filter-row-6">' +
-                    '<div><input type="text" id="fQ" class="cbox-input" placeholder="Global Search" value="' + U.esc(f.q || '') + '"></div>' +
+                filterBar += '<div class="cbox-filter-row cbox-filter-row-5">' +
                     '<div><input type="text" id="fTicketNo" class="cbox-input" placeholder="Ticket No" value="' + U.esc(f.ticketNo || '') + '"></div>' +
                     '<div><select id="fTat" class="cbox-select"><option value="">Tat (hrs)</option><option value="fast">&lt; 4 hrs</option><option value="medium">4 - 12 hrs</option><option value="slow">&gt; 12 hrs</option></select></div>' +
                     '<div><select id="fStatus" class="cbox-select">' +
@@ -964,6 +1300,71 @@
             filterBar += '</div>';
 
             return topBar + filterBar + (isStaff() ? '<div id="bulkBar" class="hide" style="background:#eef2ff;border:1px solid #c7d2fe;border-radius:10px;padding:8px 12px;margin-bottom:12px;display:flex;gap:8px;align-items:center;font-size:12.5px"></div>' : '');
+        },
+
+        toggleSortMenu: function (ev) {
+            if (ev) ev.stopPropagation();
+            var menu = document.getElementById('cboxSortMenu');
+            var btn = document.getElementById('cmdSortToggle');
+            if (!menu) return;
+            var open = menu.classList.toggle('is-open');
+            if (btn) btn.classList.toggle('active', open);
+        },
+
+        closeSortMenu: function () {
+            var menu = document.getElementById('cboxSortMenu');
+            var btn = document.getElementById('cmdSortToggle');
+            if (menu) menu.classList.remove('is-open');
+            if (btn) btn.classList.remove('active');
+        },
+
+        applySort: function (sortBy, sortDesc) {
+            var f = S.tickets.filters;
+            f.sortBy = sortBy;
+            f.sortDesc = !!sortDesc;
+            f.page = 1;
+            Views.Tickets.closeSortMenu();
+            // Refresh popover active states cleanly
+            var menu = document.getElementById('cboxSortMenu');
+            if (menu) {
+                var items = menu.querySelectorAll('.cbox-sort-item');
+                items.forEach(function (it) {
+                    var match = (it.getAttribute('onclick') || '').indexOf("'" + sortBy + "', " + (!!sortDesc)) > -1;
+                    it.classList.toggle('active', match);
+                    var chk = it.querySelector('.si-chk');
+                    if (match && !chk) {
+                        var s = document.createElement('span');
+                        s.className = 'material-symbols-outlined si-chk';
+                        s.textContent = 'check';
+                        it.appendChild(s);
+                    } else if (!match && chk) {
+                        chk.remove();
+                    }
+                });
+            }
+            Views.Tickets.load();
+        },
+
+        sortByColumn: function (col) {
+            var f = S.tickets.filters;
+            if (f.sortBy === col) {
+                f.sortDesc = !f.sortDesc;
+            } else {
+                f.sortBy = col;
+                f.sortDesc = (col === 'createdTs' || col === 'resolvedTs' || col === 'ticketNo');
+            }
+            f.page = 1;
+            Views.Tickets.load();
+        },
+
+        clearGlobalSearch: function () {
+            var el = document.getElementById('fQ');
+            var wrap = document.getElementById('cboxGlobalSearchWrap');
+            if (el) { el.value = ''; el.focus(); }
+            if (wrap) wrap.classList.remove('has-value');
+            S.tickets.filters.q = '';
+            S.tickets.filters.page = 1;
+            Views.Tickets.load();
         },
 
         toggleFilterBar: function () {
@@ -1006,6 +1407,12 @@
                 var key = pair.split(':')[1];
                 var el = document.getElementById(id);
                 if (el) {
+                    if (id === 'fQ') {
+                        el.addEventListener('input', function () {
+                            var wrap = document.getElementById('cboxGlobalSearchWrap');
+                            if (wrap) wrap.classList.toggle('has-value', !!el.value.trim());
+                        });
+                    }
                     el.addEventListener(el.tagName === 'SELECT' ? 'change' : 'input', U.debounce(function () {
                         f[key] = el.value;
                         f.page = 1;
@@ -1014,14 +1421,29 @@
                     }, 300));
                 }
             });
+
+            if (!Views.Tickets._sortCloseBound) {
+                Views.Tickets._sortCloseBound = true;
+                document.addEventListener('click', function (e) {
+                    if (!e.target.closest || !e.target.closest('.cbox-sort-wrap')) {
+                        Views.Tickets.closeSortMenu();
+                    }
+                });
+                document.addEventListener('keydown', function (e) {
+                    if (e.key === 'Escape') Views.Tickets.closeSortMenu();
+                });
+            }
         },
 
         clearFilters: function () {
-            S.tickets.filters = { scope: Views.Tickets.scope, page: 1 };
+            var isResolved = Views.Tickets.scope === 'resolved';
+            S.tickets.filters = { scope: Views.Tickets.scope, page: 1, pageSize: 25, sortBy: isResolved ? 'resolvedTs' : 'createdTs', sortDesc: true };
             ['fQ', 'fTicketNo', 'fStatus', 'fCustName', 'fCustEmail', 'fCustPhone', 'fCompName', 'fIssue', 'fSupportPerson', 'fCreatedOn', 'fResolvedOn', 'fTat'].forEach(function (id) {
                 var el = document.getElementById(id);
                 if (el) el.value = '';
             });
+            var wrap = document.getElementById('cboxGlobalSearchWrap');
+            if (wrap) wrap.classList.remove('has-value');
             Views.Tickets.updateAdvBadge();
             Views.Tickets.load();
         },
@@ -1109,21 +1531,31 @@
                 '</div>';
             }
 
-            var sortIco = '<span class="material-symbols-outlined sort-ico">unfold_more</span>';
+            var f = S.tickets.filters || {};
+            var curSort = f.sortBy || (isResolved ? 'resolvedTs' : 'createdTs');
+            var curDesc = f.sortDesc !== false;
+            function sortTh(label, col, cls) {
+                var isAct = curSort === col;
+                var ico = isAct ? (curDesc ? 'arrow_downward' : 'arrow_upward') : 'unfold_more';
+                return '<th class="th-sortable ' + (cls || '') + (isAct ? ' is-sorted' : '') + '" onclick="Views.Tickets.sortByColumn(\'' + col + '\')" title="Sort by ' + label + '">' +
+                    '<span class="th-flex">' + label + '<span class="material-symbols-outlined sort-ico">' + ico + '</span></span>' +
+                '</th>';
+            }
+
             var html = '<div class="cbox-table-card">' +
                 '<div class="cbox-table-scroll-wrap" id="cboxTableScrollWrap">' +
-                '<table class="cbox-grid-table">' +
+                '<table class="cbox-grid-table cbox-fixed-table">' +
                 '<thead><tr>' +
-                    (v.actions !== false ? '<th' + actClass + '>Actions</th>' : '') +
-                    (v.ticketNo !== false ? '<th' + tNoClass + '>Ticket No</th>' : '') +
-                    (isResolved && v.tat !== false ? '<th><span class="th-flex">TAT (hrs)' + sortIco + '</span></th>' : '') +
-                    (v.status !== false ? '<th><span class="th-flex">Status' + sortIco + '</span></th>' : '') +
-                    (v.custName !== false ? '<th><span class="th-flex">Customer' + sortIco + '</span></th>' : '') +
-                    (v.custEmail !== false ? '<th><span class="th-flex">Email' + sortIco + '</span></th>' : '') +
-                    (v.custPhone !== false ? '<th><span class="th-flex">Phone' + sortIco + '</span></th>' : '') +
-                    (v.compName !== false ? '<th><span class="th-flex">Company' + sortIco + '</span></th>' : '') +
-                    (isResolved ? (v.priority !== false ? '<th><span class="th-flex">Priority' + sortIco + '</span></th>' : '') + (v.sheetType !== false ? '<th><span class="th-flex">Sheet' + sortIco + '</span></th>' : '') : (v.sheetType !== false ? '<th><span class="th-flex">Sheet' + sortIco + '</span></th>' : '') + (v.issue !== false ? '<th><span class="th-flex">Issue' + sortIco + '</span></th>' : '') + (v.screenshot !== false ? '<th>Media</th>' : '')) +
-                    (v.supportPerson !== false ? '<th>Assignee</th>' : '') +
+                    (v.actions !== false ? '<th class="col-w-actions' + (actClass ? ' ' + actClass.replace(/ class="|"/g, '') : '') + '">Actions</th>' : '') +
+                    (v.ticketNo !== false ? sortTh('Ticket No', 'ticketNo', 'col-w-ticketno' + (tNoClass ? ' ' + tNoClass.replace(/ class="|"/g, '') : '')) : '') +
+                    (isResolved && v.tat !== false ? sortTh('TAT (hrs)', 'tatHours', 'col-w-tat') : '') +
+                    (v.status !== false ? sortTh('Status', 'status', 'col-w-status') : '') +
+                    (v.custName !== false ? sortTh('Customer', 'requesterName', 'col-w-customer') : '') +
+                    (v.custEmail !== false ? '<th class="col-w-email">Email</th>' : '') +
+                    (v.custPhone !== false ? '<th class="col-w-phone">Phone</th>' : '') +
+                    (v.compName !== false ? sortTh('Company', 'companyName', 'col-w-company') : '') +
+                    (isResolved ? (v.priority !== false ? sortTh('Priority', 'priority', 'col-w-priority') : '') + (v.sheetType !== false ? '<th class="col-w-sheet">Sheet</th>' : '') : (v.sheetType !== false ? '<th class="col-w-sheet">Sheet</th>' : '') + (v.issue !== false ? '<th class="col-w-issue">Issue</th>' : '') + (v.screenshot !== false ? '<th class="col-w-media">Media</th>' : '')) +
+                    (v.supportPerson !== false ? sortTh('Assignee', 'supportPersonName', 'col-w-assignee') : '') +
                 '</tr></thead><tbody>';
 
             items.forEach(function (t) {
@@ -1133,35 +1565,40 @@
 
                 var statusPillHtml = '';
                 if (isResolved || t.status === 'Resolved' || t.status === 'Closed') {
-                    statusPillHtml = '<span class="pill p-resolved" style="font-weight:700;cursor:pointer;display:inline-flex;align-items:center;gap:3px;" onclick="Views.Tickets.quickStatusModal(\'' + t.id + '\', \'' + U.esc(t.status || 'Resolved') + '\', \'' + U.esc(tNo) + '\')" title="Click to Change Status">Resolved <span class="material-symbols-outlined" style="font-size:12px;opacity:0.7">arrow_drop_down</span></span>';
+                    statusPillHtml = '<span class="pill p-resolved" style="font-weight:700;cursor:pointer;display:inline-flex;align-items:center;gap:3px;max-width:100%;" onclick="Views.Tickets.quickStatusModal(\'' + t.id + '\', \'' + U.esc(t.status || 'Resolved') + '\', \'' + U.esc(tNo) + '\')" title="Click to Change Status">Resolved <span class="material-symbols-outlined" style="font-size:12px;opacity:0.7">arrow_drop_down</span></span>';
                 } else if (t.status === 'Trouble Ticket') {
-                    statusPillHtml = '<span class="pill" style="background:#fef2f2;color:#ef4444;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;gap:3px;" onclick="Views.Tickets.quickStatusModal(\'' + t.id + '\', \'' + U.esc(t.status || 'Trouble Ticket') + '\', \'' + U.esc(tNo) + '\')" title="Click to Change Status">Trouble Ticket <span class="material-symbols-outlined" style="font-size:12px;opacity:0.7">arrow_drop_down</span></span>';
+                    statusPillHtml = '<span class="pill" style="background:#fef2f2;color:#ef4444;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;gap:3px;max-width:100%;" onclick="Views.Tickets.quickStatusModal(\'' + t.id + '\', \'' + U.esc(t.status || 'Trouble Ticket') + '\', \'' + U.esc(tNo) + '\')" title="Click to Change Status">Trouble Ticket <span class="material-symbols-outlined" style="font-size:12px;opacity:0.7">arrow_drop_down</span></span>';
                 } else {
-                    statusPillHtml = '<span class="pill" style="background:#eff6ff;color:#2563eb;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;gap:3px;" onclick="Views.Tickets.quickStatusModal(\'' + t.id + '\', \'' + U.esc(t.status || 'Assigned') + '\', \'' + U.esc(tNo) + '\')" title="Click to Change Status">' + U.esc(t.status || 'Assigned') + ' <span class="material-symbols-outlined" style="font-size:12px;opacity:0.7">arrow_drop_down</span></span>';
+                    statusPillHtml = '<span class="pill" style="background:#eff6ff;color:#2563eb;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;gap:3px;max-width:100%;" onclick="Views.Tickets.quickStatusModal(\'' + t.id + '\', \'' + U.esc(t.status || 'Assigned') + '\', \'' + U.esc(tNo) + '\')" title="Click to Change Status">' + U.esc(t.status || 'Assigned') + ' <span class="material-symbols-outlined" style="font-size:12px;opacity:0.7">arrow_drop_down</span></span>';
                 }
 
                 var editAction = (Views.Tickets.scope === 'mine' || (S.user && S.user.role !== 'admin' && S.user.role !== 'super_admin'))
                     ? 'Views.Tickets.quickStatusModal(\'' + t.id + '\', \'' + U.esc(t.status || 'Assigned') + '\', \'' + U.esc(tNo) + '\')'
                     : 'Views.Tickets.quickAssignModal(\'' + t.id + '\')';
 
+                var custEmail = t.customerEmail || t.requesterEmail || '—';
+                var custName = t.requesterName || '—';
+                var custPhone = t.customerPhone || '—';
+                var compName = t.companyName || '—';
+
                 html += '<tr data-ticket-id="' + U.esc(t.id) + '">' +
-                    (v.actions !== false ? '<td' + actClass + '><button class="cbox-action-edit" onclick="' + editAction + '" title="Edit / Update Status"><span class="material-symbols-outlined" style="font-size:16px">edit</span></button></td>' : '') +
-                    (v.ticketNo !== false ? '<td' + tNoClass + '><a href="javascript:void(0)" class="ticket-no-link" onclick="Views.Tickets.open(\'' + t.id + '\')" title="Click to view full ticket details">#' + U.esc(tNo) + '</a></td>' : '') +
-                    (isResolved && v.tat !== false ? '<td class="tat-cell">' + (t.tatHours !== null ? t.tatHours : (t.tat_hours || '—')) + '</td>' : '') +
-                    (v.status !== false ? '<td>' + statusPillHtml + '</td>' : '') +
-                    (v.custName !== false ? '<td>' + U.esc(t.requesterName || '—') + '</td>' : '') +
-                    (v.custEmail !== false ? '<td class="muted-cell">' + U.esc(t.customerEmail || t.requesterEmail || '—') + '</td>' : '') +
-                    (v.custPhone !== false ? '<td class="mono muted-cell" style="font-size:12px">' + U.esc(t.customerPhone || '—') + '</td>' : '') +
-                    (v.compName !== false ? '<td class="comp-cell">' + U.esc(t.companyName || '—') + '</td>' : '');
+                    (v.actions !== false ? '<td class="col-w-actions' + (actClass ? ' ' + actClass.replace(/ class="|"/g, '') : '') + '"><button class="cbox-action-edit" onclick="' + editAction + '" title="Edit / Update Status"><span class="material-symbols-outlined" style="font-size:16px">edit</span></button></td>' : '') +
+                    (v.ticketNo !== false ? '<td class="col-w-ticketno' + (tNoClass ? ' ' + tNoClass.replace(/ class="|"/g, '') : '') + '"><a href="javascript:void(0)" class="ticket-no-link" onclick="Views.Tickets.open(\'' + t.id + '\')" title="Click to view full ticket details">#' + U.esc(tNo) + '</a></td>' : '') +
+                    (isResolved && v.tat !== false ? '<td class="col-w-tat tat-cell">' + (t.tatHours !== null ? t.tatHours : (t.tat_hours || '—')) + '</td>' : '') +
+                    (v.status !== false ? '<td class="col-w-status">' + statusPillHtml + '</td>' : '') +
+                    (v.custName !== false ? '<td class="col-w-customer" title="' + U.esc(custName) + '">' + U.esc(custName) + '</td>' : '') +
+                    (v.custEmail !== false ? '<td class="col-w-email muted-cell" title="' + U.esc(custEmail) + '">' + U.esc(custEmail) + '</td>' : '') +
+                    (v.custPhone !== false ? '<td class="col-w-phone mono muted-cell" style="font-size:12px" title="' + U.esc(custPhone) + '">' + U.esc(custPhone) + '</td>' : '') +
+                    (v.compName !== false ? '<td class="col-w-company comp-cell" title="' + U.esc(compName) + '">' + U.esc(compName) + '</td>' : '');
 
                 if (isResolved) {
-                    if (v.priority !== false) html += '<td>' + priPill(t.priority || 'P1 - Very Urgent') + '</td>';
-                    if (v.sheetType !== false) html += '<td><span class="sa-batch-pill sheet-pill">' + U.esc(sType) + '</span></td>';
+                    if (v.priority !== false) html += '<td class="col-w-priority">' + priPill(t.priority || 'P1 - Very Urgent') + '</td>';
+                    if (v.sheetType !== false) html += '<td class="col-w-sheet" title="' + U.esc(sType) + '"><span class="sa-batch-pill sheet-pill">' + U.esc(sType) + '</span></td>';
                 } else {
-                    if (v.sheetType !== false) html += '<td><span class="sa-batch-pill sheet-pill">' + U.esc(sType) + '</span></td>';
-                    if (v.issue !== false) html += '<td class="issue-cell" onclick="Views.Tickets.open(\'' + t.id + '\')" title="' + U.esc(t.subject) + '">' + U.esc(t.subject) + '</td>';
+                    if (v.sheetType !== false) html += '<td class="col-w-sheet" title="' + U.esc(sType) + '"><span class="sa-batch-pill sheet-pill">' + U.esc(sType) + '</span></td>';
+                    if (v.issue !== false) html += '<td class="col-w-issue issue-cell" onclick="Views.Tickets.open(\'' + t.id + '\')" title="' + U.esc(t.subject) + '">' + U.esc(t.subject) + '</td>';
                     if (v.screenshot !== false) {
-                        html += '<td>' +
+                        html += '<td class="col-w-media">' +
                             (t.screenshotUrl ? 
                                 '<span class="cbox-click-here" onclick="Views.Tickets.previewScreenshot(\'' + U.esc(t.screenshotUrl) + '\')">Click Here</span>' : 
                                 '<span style="color:#cbd5e1">—</span>') +
@@ -1170,7 +1607,7 @@
                 }
 
                 if (v.supportPerson !== false) {
-                    html += '<td><b style="color:#1e293b">' + U.esc(sPerson) + '</b></td>';
+                    html += '<td class="col-w-assignee" title="' + U.esc(sPerson) + '"><b style="color:#1e293b">' + U.esc(sPerson) + '</b></td>';
                 }
                 html += '</tr>';
             });
@@ -1894,7 +2331,9 @@
         /*  Quick Status Modal (Exact Match to User Images 4 & 5) */
         onQsStatusChange: function (newStatus) {
             var isRes = (newStatus === 'Resolved' || newStatus === 'Closed');
+            var isAsg = (newStatus === 'Assigned');
             var resSection = document.getElementById('qsResolvedSection');
+            var asgSection = document.getElementById('qsAssignedSection');
             var topGrid = document.getElementById('qsTopGrid');
             var resByField = document.getElementById('qsResolvedByCol');
 
@@ -1905,12 +2344,14 @@
                 }
                 if (resByField) resByField.style.display = 'block';
                 if (resSection) resSection.style.display = 'block';
+                if (asgSection) asgSection.style.display = 'none';
             } else {
                 if (topGrid) {
                     topGrid.style.display = 'block';
                 }
                 if (resByField) resByField.style.display = 'none';
                 if (resSection) resSection.style.display = 'none';
+                if (asgSection) asgSection.style.display = isAsg ? 'block' : 'none';
             }
         },
 
@@ -1969,10 +2410,38 @@
             var tNo = ticketNo || (t ? (t.ticketNo || t.id.replace(/[^0-9]/g, '')) : id);
             var stNow = currentStatus || (t ? t.status : 'Assigned');
             var isResolvedInit = (stNow === 'Resolved' || stNow === 'Closed');
+            var isAssignedInit = (stNow === 'Assigned');
 
             // Resolvers list with logged in user at top
             var currentUserName = (S.user && S.user.name) ? S.user.name : 'Test Admin';
-            var users = (S.boot && S.boot.users ? S.boot.users.filter(function (u) { return u.role !== 'user'; }) : []).slice();
+            var users = (S.boot && S.boot.users ? S.boot.users.filter(function (u) { return u.role !== 'user' && u.role !== 'customer'; }) : []).slice();
+            var curAssigneeName = (t && (t.assigneeName || t.supportPersonName)) ? String(t.assigneeName || t.supportPersonName).trim() : '';
+            var curAssigneeId = (t && t.assigneeId) ? String(t.assigneeId).trim() : '';
+
+            // Build assignee dropdown options from real team users (+ current assignee if custom name)
+            var assigneeOpts = '<option value="">— Select assignee —</option>';
+            var seenAsg = {};
+            var matchedCur = false;
+            users.forEach(function (u) {
+                if (!u.name) return;
+                seenAsg[u.name] = true;
+                var isSel = (curAssigneeId && u.id === curAssigneeId) || (curAssigneeName && u.name === curAssigneeName);
+                if (isSel) matchedCur = true;
+                assigneeOpts += '<option value="' + U.esc(u.id || '') + '" data-name="' + U.esc(u.name) + '"' + (isSel ? ' selected' : '') + '>' + U.esc(u.name) + (u.role ? ' (' + U.esc(u.role) + ')' : '') + '</option>';
+            });
+            if (curAssigneeName && !seenAsg[curAssigneeName]) {
+                matchedCur = true;
+                assigneeOpts += '<option value="' + U.esc(curAssigneeId || '') + '" data-name="' + U.esc(curAssigneeName) + '" selected>' + U.esc(curAssigneeName) + '</option>';
+            }
+            if (!users.length) {
+                ['Test Admin', 'Rohit Sharma', 'Priya Patel', 'Anand Shukla', 'Bob Agent'].forEach(function (n) {
+                    if (seenAsg[n]) return;
+                    var isSel = curAssigneeName === n;
+                    if (isSel) matchedCur = true;
+                    assigneeOpts += '<option value="" data-name="' + U.esc(n) + '"' + (isSel ? ' selected' : '') + '>' + U.esc(n) + '</option>';
+                });
+            }
+            var hasCurrentAssignee = !!(curAssigneeName || curAssigneeId);
             var teamNames = [currentUserName, 'Test Admin', 'Rohit Sharma', 'Priya Patel', 'Anand Shukla', 'Bob Agent', 'Rohan Verma', 'Amit Kumar'];
             var seen = {};
             var resolversList = [];
@@ -2012,45 +2481,63 @@
             var modalHtml = '<div style="font-family:inherit;">' +
                 '<div id="qsTopGrid" style="display:' + (isResolvedInit ? 'grid;grid-template-columns:1fr 1fr;' : 'block;') + 'gap:14px;align-items:start;">' +
                     '<div class="field" style="margin-bottom:0;">' +
-                        '<label style="font-weight:600;font-size:13px;color:#1e293b;display:block;margin-bottom:6px;"><span style="color:#ef4444;margin-right:2px;">*</span>Status</label>' +
-                        '<select id="qsStatusSelect" class="cbox-select" style="width:100%;height:40px;font-size:14px;border-radius:6px;border:1px solid #3b82f6;color:#1e293b;padding:0 10px;" onchange="Views.Tickets.onQsStatusChange(this.value)">' +
+                        '<label class="qs-label"><span style="color:#DC2626;margin-right:3px;">*</span>Status</label>' +
+                        '<select id="qsStatusSelect" class="cbox-select" style="width:100%;" onchange="Views.Tickets.onQsStatusChange(this.value)">' +
                             statusSelectHtml +
                         '</select>' +
                     '</div>' +
                     '<div id="qsResolvedByCol" class="field" style="display:' + (isResolvedInit ? 'block;' : 'none;') + 'margin-bottom:0;">' +
-                        '<label style="font-weight:600;font-size:13px;color:#1e293b;display:block;margin-bottom:6px;"><span style="color:#ef4444;margin-right:2px;">*</span>Resolved By</label>' +
-                        '<select id="qsResolvedBy" class="cbox-select" style="width:100%;height:40px;font-size:14px;border-radius:6px;border:1px solid #cbd5e1;color:#1e293b;padding:0 10px;">' +
+                        '<label class="qs-label"><span style="color:#DC2626;margin-right:3px;">*</span>Resolved By</label>' +
+                        '<select id="qsResolvedBy" class="cbox-select" style="width:100%;">' +
                             resolverOpts +
                         '</select>' +
                     '</div>' +
                 '</div>' +
 
-                '<div id="qsResolvedSection" style="display:' + (isResolvedInit ? 'block;' : 'none;') + 'margin-top:14px;">' +
-                    '<div class="field" style="margin-bottom:10px;">' +
-                        '<label style="font-weight:600;font-size:13px;color:#1e293b;display:block;margin-bottom:6px;">Standard Remarks</label>' +
-                        '<select id="qsTemplateSelect" class="cbox-select" style="width:100%;height:40px;font-size:14px;border-radius:6px;border:1px solid #cbd5e1;color:#64748b;padding:0 10px;" onchange="Views.Tickets.applyQsTemplate(this.value)">' +
+                '<div id="qsAssignedSection" style="display:' + (isAssignedInit ? 'block;' : 'none;') + 'margin-top:14px;">' +
+                    (hasCurrentAssignee
+                        ? '<div style="display:flex;align-items:center;gap:8px;padding:10px 12px;border-radius:10px;background:#f0fdf4;border:1px solid #bbf7d0;color:#166534;font-size:13px;margin-bottom:10px;">' +
+                            '<span class="material-symbols-outlined" style="font-size:18px;">person_check</span>' +
+                            '<span>Currently assigned to <b>' + U.esc(curAssigneeName || curAssigneeId) + '</b></span>' +
+                          '</div>'
+                        : '<div style="display:flex;align-items:center;gap:8px;padding:10px 12px;border-radius:10px;background:#fffbeb;border:1px solid #fde68a;color:#92400e;font-size:13px;margin-bottom:10px;">' +
+                            '<span class="material-symbols-outlined" style="font-size:18px;">person_alert</span>' +
+                            '<span>No one is assigned to this ticket yet. Please select an assignee below.</span>' +
+                          '</div>') +
+                    '<div class="field" style="margin-bottom:0;">' +
+                        '<label class="qs-label"><span style="color:#DC2626;margin-right:3px;">*</span>' + (hasCurrentAssignee ? 'Assigned To (Change if needed)' : 'Assign To') + '</label>' +
+                        '<select id="qsAssigneeSelect" class="cbox-select" style="width:100%;">' +
+                            assigneeOpts +
+                        '</select>' +
+                    '</div>' +
+                '</div>' +
+
+                '<div id="qsResolvedSection" style="display:' + (isResolvedInit ? 'block;' : 'none;') + 'margin-top:16px;">' +
+                    '<div class="field" style="margin-bottom:14px;">' +
+                        '<label class="qs-label">Standard Remarks</label>' +
+                        '<select id="qsTemplateSelect" class="cbox-select" style="width:100%;" onchange="Views.Tickets.applyQsTemplate(this.value)">' +
                             tplOpts +
                         '</select>' +
                     '</div>' +
 
                     '<!-- Rich Text Formatting Toolbar -->' +
-                    '<div style="display:flex;align-items:center;gap:4px;padding:6px 8px;background:#ffffff;border:1px solid #cbd5e1;border-bottom:none;border-top-left-radius:6px;border-top-right-radius:6px;flex-wrap:wrap;">' +
-                        '<button type="button" class="btn sm ghost" onclick="Views.Tickets.formatQsText(\'font\')" style="padding:4px 8px;min-width:28px;height:28px;font-weight:700;" title="Font / Heading">A</button>' +
-                        '<button type="button" class="btn sm ghost" onclick="Views.Tickets.formatQsText(\'code\')" style="padding:4px 8px;min-width:28px;height:28px;font-family:monospace;font-weight:700;" title="Monospace / Code">TT</button>' +
-                        '<button type="button" class="btn sm ghost" onclick="Views.Tickets.formatQsText(\'bold\')" style="padding:4px 8px;min-width:28px;height:28px;font-weight:900;" title="Bold">B</button>' +
-                        '<button type="button" class="btn sm ghost" onclick="Views.Tickets.formatQsText(\'italic\')" style="padding:4px 8px;min-width:28px;height:28px;font-style:italic;" title="Italic">I</button>' +
-                        '<button type="button" class="btn sm ghost" onclick="Views.Tickets.formatQsText(\'underline\')" style="padding:4px 8px;min-width:28px;height:28px;text-decoration:underline;" title="Underline">U</button>' +
-                        '<button type="button" class="btn sm ghost" onclick="Views.Tickets.formatQsText(\'strike\')" style="padding:4px 8px;min-width:28px;height:28px;text-decoration:line-through;" title="Strikethrough">S</button>' +
-                        '<button type="button" class="btn sm ghost" onclick="Views.Tickets.formatQsText(\'clear\')" style="padding:4px 8px;min-width:28px;height:28px;font-weight:600;" title="Clear Formatting">T<sub style="font-size:9px">x</sub></button>' +
-                        '<button type="button" class="btn sm ghost" onclick="Views.Tickets.formatQsText(\'color\')" style="padding:4px 8px;min-width:28px;height:28px;color:#2563eb;font-weight:800;border-bottom:2px solid #2563eb;" title="Text Color">A</button>' +
-                        '<span style="width:1px;height:18px;background:#e2e8f0;margin:0 2px;"></span>' +
-                        '<button type="button" class="btn sm ghost" onclick="Views.Tickets.formatQsText(\'bullet\')" style="padding:4px 8px;min-width:28px;height:28px;" title="Bullet List"><span class="material-symbols-outlined" style="font-size:16px;">format_list_bulleted</span></button>' +
-                        '<button type="button" class="btn sm ghost" onclick="Views.Tickets.formatQsText(\'numlist\')" style="padding:4px 8px;min-width:28px;height:28px;" title="Numbered List"><span class="material-symbols-outlined" style="font-size:16px;">format_list_numbered</span></button>' +
-                        '<button type="button" class="btn sm ghost" onclick="Views.Tickets.formatQsText(\'align\')" style="padding:4px 8px;min-width:28px;height:28px;" title="Align Center"><span class="material-symbols-outlined" style="font-size:16px;">format_align_center</span></button>' +
-                        '<button type="button" class="btn sm ghost" onclick="Views.Tickets.formatQsText(\'link\')" style="padding:4px 8px;min-width:28px;height:28px;" title="Insert Link"><span class="material-symbols-outlined" style="font-size:16px;">link</span></button>' +
+                    '<div class="qs-rt-toolbar">' +
+                        '<button type="button" class="btn sm ghost" onclick="Views.Tickets.formatQsText(\'font\')" style="font-weight:700;" title="Font / Heading">A</button>' +
+                        '<button type="button" class="btn sm ghost" onclick="Views.Tickets.formatQsText(\'code\')" style="font-family:monospace;font-weight:700;" title="Monospace / Code">TT</button>' +
+                        '<button type="button" class="btn sm ghost" onclick="Views.Tickets.formatQsText(\'bold\')" style="font-weight:900;" title="Bold">B</button>' +
+                        '<button type="button" class="btn sm ghost" onclick="Views.Tickets.formatQsText(\'italic\')" style="font-style:italic;" title="Italic">I</button>' +
+                        '<button type="button" class="btn sm ghost" onclick="Views.Tickets.formatQsText(\'underline\')" style="text-decoration:underline;" title="Underline">U</button>' +
+                        '<button type="button" class="btn sm ghost" onclick="Views.Tickets.formatQsText(\'strike\')" style="text-decoration:line-through;" title="Strikethrough">S</button>' +
+                        '<button type="button" class="btn sm ghost" onclick="Views.Tickets.formatQsText(\'clear\')" style="font-weight:600;" title="Clear Formatting">T<sub style="font-size:9px">x</sub></button>' +
+                        '<button type="button" class="btn sm ghost" onclick="Views.Tickets.formatQsText(\'color\')" style="color:#D94F1E;font-weight:800;border-bottom:2px solid #D94F1E;" title="Text Color">A</button>' +
+                        '<span style="width:1px;height:18px;background:var(--line);margin:0 3px;"></span>' +
+                        '<button type="button" class="btn sm ghost" onclick="Views.Tickets.formatQsText(\'bullet\')" title="Bullet List"><span class="material-symbols-outlined" style="font-size:16px;">format_list_bulleted</span></button>' +
+                        '<button type="button" class="btn sm ghost" onclick="Views.Tickets.formatQsText(\'numlist\')" title="Numbered List"><span class="material-symbols-outlined" style="font-size:16px;">format_list_numbered</span></button>' +
+                        '<button type="button" class="btn sm ghost" onclick="Views.Tickets.formatQsText(\'align\')" title="Align Center"><span class="material-symbols-outlined" style="font-size:16px;">format_align_center</span></button>' +
+                        '<button type="button" class="btn sm ghost" onclick="Views.Tickets.formatQsText(\'link\')" title="Insert Link"><span class="material-symbols-outlined" style="font-size:16px;">link</span></button>' +
                     '</div>' +
 
-                    '<textarea id="qsRemarksText" class="cbox-input" style="width:100%;height:160px;padding:10px 12px;font-size:13px;border:1px solid #cbd5e1;border-bottom-left-radius:6px;border-bottom-right-radius:6px;border-top-left-radius:0;border-top-right-radius:0;resize:vertical;font-family:inherit;background:#fff;" placeholder="Enter resolution remarks or choose a standard template above...">' +
+                    '<textarea id="qsRemarksText" class="cbox-input qs-rt-editor" placeholder="Enter resolution remarks or choose a standard template above...">' +
                         U.esc(t && t.resolutionRemarks ? t.resolutionRemarks : '') +
                     '</textarea>' +
                 '</div>' +
@@ -2072,8 +2559,7 @@
 
                             if (!newSt) return UI.err('Please select a status.');
 
-                            UI.busy(true, 'Updating ticket status to ' + newSt + '...');
-                            API.call('updateTicketStatus', {
+                            var payload = {
                                 id: id,
                                 ticketId: id,
                                 status: newSt,
@@ -2081,7 +2567,23 @@
                                 resolutionRemarks: remarks,
                                 note: remarks,
                                 remarks: remarks
-                            }).then(function (res) {
+                            };
+
+                            if (newSt === 'Assigned') {
+                                var asgEl = document.getElementById('qsAssigneeSelect');
+                                var selOpt = asgEl && asgEl.options[asgEl.selectedIndex];
+                                var asgId = asgEl ? asgEl.value : '';
+                                var asgName = selOpt ? (selOpt.getAttribute('data-name') || '') : '';
+                                if (!asgId && !asgName) {
+                                    return UI.err('Please select who this ticket is assigned to.');
+                                }
+                                payload.assigneeId = asgId;
+                                payload.assigneeName = asgName;
+                                payload.supportPersonName = asgName;
+                            }
+
+                            UI.busy(true, 'Updating ticket status to ' + newSt + '...');
+                            API.call('updateTicketStatus', payload).then(function (res) {
                                 UI.busy(false);
                                 UI.closeModal();
                                 UI.ok('Ticket #' + tNo + ' status updated to ' + newSt + '!');
@@ -2805,24 +3307,111 @@
                 list.innerHTML = '<b>' + Views.NewTicket.pendingFiles.length + ' file(s)</b> ready to be attached.';
             }).catch(function (e) { list.innerHTML = 'Error: ' + e.message; UI.err(e); });
         },
+        showRaisedSuccess: function (info) {
+            info = info || {};
+            var tid = info.id || (info.ticketNo ? 'TICK-' + info.ticketNo : 'TICKET');
+            var old = document.getElementById('sdTrOverlay');
+            if (old) old.remove();
+
+            var sparks = '';
+            var colors = ['#D94F1E', '#16A34A', '#F59E0B', '#2563EB', '#E25B24', '#10B981', '#EC4899'];
+            for (var i = 0; i < 14; i++) {
+                var ang = (i * (360 / 14)) + ((i % 2) ? 6 : -6);
+                var dist = 54 + (i % 3) * 18;
+                var col = colors[i % colors.length];
+                sparks += '<span class="sd-tr-spark" style="--a:' + ang + 'deg;--r:' + dist + 'px;--c:' + col + ';--d:' + (i * 18) + 'ms"></span>';
+            }
+
+            var ov = document.createElement('div');
+            ov.id = 'sdTrOverlay';
+            ov.className = 'sd-tr-overlay';
+            ov.innerHTML =
+                '<div class="sd-tr-card" role="dialog" aria-modal="true" aria-label="Ticket raised successfully">' +
+                    '<div class="sd-tr-stage">' +
+                        '<div class="sd-tr-ripple r1"></div>' +
+                        '<div class="sd-tr-ripple r2"></div>' +
+                        sparks +
+                        '<div class="sd-tr-badge">' +
+                            '<svg viewBox="0 0 64 64" width="64" height="64" fill="none">' +
+                                '<circle class="sd-tr-circle" cx="32" cy="32" r="28" stroke="#16A34A" stroke-width="3.6" stroke-linecap="round"/>' +
+                                '<path class="sd-tr-check" d="M20 33.5 L28.2 41.5 L44.5 23.5" stroke="#16A34A" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>' +
+                            '</svg>' +
+                        '</div>' +
+                    '</div>' +
+                    '<h3 class="sd-tr-title">Ticket Raised!</h3>' +
+                    '<p class="sd-tr-sub">Your request has been logged and our support team has been notified.</p>' +
+                    '<button type="button" class="sd-tr-id-pill" id="sdTrCopyBtn" title="Click to copy ticket ID">' +
+                        '<span class="mono" id="sdTrIdText">' + U.esc(tid) + '</span>' +
+                        '<span class="material-symbols-outlined mi" id="sdTrCopyIco">content_copy</span>' +
+                    '</button>' +
+                    '<div class="sd-tr-meta">' +
+                        '<span><small>Status</small><b>Submitted</b></span>' +
+                        '<span class="sd-tr-sep"></span>' +
+                        '<span><small>Priority</small><b>' + U.esc(info.priority || 'Medium') + '</b></span>' +
+                        '<span class="sd-tr-sep"></span>' +
+                        '<span><small>Department</small><b>' + U.esc(info.department || 'Support') + '</b></span>' +
+                    '</div>' +
+                    '<div class="sd-tr-acts">' +
+                        '<button type="button" class="btn" id="sdTrAnother"><span class="material-symbols-outlined mi">add</span> Raise Another</button>' +
+                        '<button type="button" class="btn" id="sdTrDone">Done</button>' +
+                        '<button type="button" class="btn primary" id="sdTrView"><span class="material-symbols-outlined mi">open_in_new</span> View Ticket</button>' +
+                    '</div>' +
+                '</div>';
+            document.body.appendChild(ov);
+
+            function close() {
+                ov.classList.add('is-closing');
+                setTimeout(function () { if (ov.parentNode) ov.remove(); }, 200);
+            }
+            ov.querySelector('#sdTrCopyBtn').onclick = function () {
+                if (navigator.clipboard && navigator.clipboard.writeText) {
+                    navigator.clipboard.writeText(tid).catch(function () {});
+                }
+                var ico = ov.querySelector('#sdTrCopyIco');
+                if (ico) ico.textContent = 'check';
+                UI.ok('Copied ' + tid);
+                setTimeout(function () { if (ico) ico.textContent = 'content_copy'; }, 1600);
+            };
+            ov.querySelector('#sdTrDone').onclick = close;
+            ov.querySelector('#sdTrAnother').onclick = function () { close(); Views.NewTicket.open(); };
+            ov.querySelector('#sdTrView').onclick = function () {
+                close();
+                if (tid && tid !== 'TICKET' && Views.TicketDetail) Views.TicketDetail.open(tid);
+            };
+            ov.addEventListener('click', function (e) { if (e.target === ov) close(); });
+        },
         open: function (prefill) {
             prefill = prefill || {};
             Views.NewTicket.pendingFiles = []; // reset on open
             var deps = (S.boot.departments || []).map(function (d) { return d.name; });
-            var myName = S.user ? S.user.name : '';
-            var myEmail = S.user ? S.user.email : '';
+            var myName = (S.user && S.user.name) || '';
+            var myEmail = (S.user && S.user.email) || '';
+            var myPhone = (S.user && S.user.phone) || '';
+            var myOrg = (S.user && S.user.organizationName) || (S.boot && S.boot.company && S.boot.company.name) || 'StackDrove';
             Views.NewTicket.isSubmitting = false;
 
-            API.call('checkHoliday', {}).then(function (holRes) {
-                var hol = holRes || {};
+            Promise.all([
+                API.call('checkHoliday', {}).catch(function () { return {}; }),
+                API.call('getTicketFormFields', {}).catch(function () { return { fields: (S.boot && S.boot.ticketFormFields) || [] }; })
+            ]).then(function (results) {
+                var hol = results[0] || {};
+                var formFields = (results[1] && Array.isArray(results[1].fields) && results[1].fields.length)
+                    ? results[1].fields
+                    : ((S.boot && S.boot.ticketFormFields) || [
+                        { id: 'fld-dept', key: 'department', label: 'Product / Service Type', type: 'department', placeholder: 'Select Service / Department…', options: [], required: false, enabled: true, locked: true },
+                        { id: 'fld-priority', key: 'priority', label: 'Priority Level', type: 'priority', placeholder: '', options: [], required: true, enabled: true, locked: true },
+                        { id: 'fld-tool', key: 'tool', label: 'Tool / Application', type: 'select', placeholder: 'Select Tool / Module…', options: ['Helpdesk Portal', 'CRM System', 'HRMS & Payroll', 'Billing & Invoices', 'Google Workspace', 'Other Application'], required: false, enabled: true, locked: false },
+                        { id: 'fld-env', key: 'env_status', label: 'Plan / Environment Status', type: 'select', placeholder: 'Select Environment…', options: ['Production', 'Staging', 'Sandbox', 'Active', 'Enterprise'], required: false, enabled: true, locked: false }
+                    ]);
+                var activeFields = formFields.filter(function (f) { return f.enabled !== false; });
                 var isHol = !!hol.isHoliday;
                 var holWarningHtml = '';
                 if (isHol) {
-                    holWarningHtml = '<div style="background:#fef2f2;border:1px solid #fecaca;border-radius:10px;padding:12px 16px;margin-bottom:18px;display:flex;align-items:center;gap:12px;">' +
-                        '<span class="material-symbols-outlined" style="font-size:26px;color:#dc2626;">event_busy</span>' +
+                    holWarningHtml = '<div class="nt-hol-warn">' +
+                        '<span class="material-symbols-outlined">event_busy</span>' +
                         '<div style="flex:1;">' +
-                            '<div style="font-weight:700;color:#991b1b;font-size:13.5px;">Notice: Non-Working Day (' + U.esc(hol.message || 'Holiday / Weekly Off') + ')</div>' +
-                            '<div style="font-size:12px;color:#b91c1c;margin-top:2px;">Ticket submissions are paused during holidays/weekly off. New tickets will be processed on the next working day.</div>' +
+                            '<b>Notice: Non-Working Day (' + U.esc(hol.message || 'Holiday / Weekly Off') + ')</b>' +
+                            '<small>Ticket submissions are paused during holidays/weekly off. New tickets will be processed on the next working day.</small>' +
                         '</div>' +
                     '</div>';
                 }
@@ -2834,71 +3423,91 @@
                     '</label></div>';
                 }
 
+                // Dynamic Section 2 fields builder (reads admin-configured dropdowns/inputs)
+                var classFieldsHtml = activeFields.map(function (f) {
+                    var reqMark = f.required ? ' <span class="req">*</span>' : '';
+                    if (f.type === 'department') {
+                        return '<div class="ticket-field-group">' +
+                            '<label class="ticket-field-label">' + U.esc(f.label) + reqMark + '</label>' +
+                            '<select id="nDept" class="ticket-field-select cbox-select" data-dyn-key="' + U.esc(f.key) + '">' +
+                                '<option value="">' + U.esc(f.placeholder || 'Select Service / Department…') + '</option>' +
+                                deps.map(function (d) { return '<option' + (prefill.department === d ? ' selected' : '') + '>' + U.esc(d) + '</option>'; }).join('') +
+                            '</select>' +
+                        '</div>';
+                    }
+                    if (f.type === 'priority') {
+                        return '<div class="ticket-field-group">' +
+                            '<label class="ticket-field-label">' + U.esc(f.label) + reqMark + '</label>' +
+                            '<select id="nPriority" class="ticket-field-select cbox-select" data-dyn-key="' + U.esc(f.key) + '">' +
+                                (S.boot.enums.priorities || ['Low', 'Medium', 'High', 'P1 - Very Urgent', 'Critical']).map(function (p) {
+                                    return '<option' + (p === 'Medium' ? ' selected' : '') + '>' + U.esc(p) + '</option>';
+                                }).join('') +
+                            '</select>' +
+                        '</div>';
+                    }
+                    if (f.type === 'select') {
+                        var opts = Array.isArray(f.options) ? f.options : [];
+                        return '<div class="ticket-field-group">' +
+                            '<label class="ticket-field-label">' + U.esc(f.label) + reqMark + '</label>' +
+                            '<select class="ticket-field-select cbox-select nt-dyn-input" data-dyn-id="' + U.esc(f.id) + '" data-dyn-key="' + U.esc(f.key) + '" data-dyn-label="' + U.esc(f.label) + '" data-dyn-req="' + (f.required ? '1' : '0') + '">' +
+                                '<option value="">' + U.esc(f.placeholder || 'Select ' + f.label + '…') + '</option>' +
+                                opts.map(function (o) { return '<option value="' + U.esc(o) + '">' + U.esc(o) + '</option>'; }).join('') +
+                            '</select>' +
+                        '</div>';
+                    }
+                    if (f.type === 'checkbox') {
+                        return '<div class="ticket-field-group nt-dyn-check-wrap">' +
+                            '<label class="ticket-field-label">' + U.esc(f.label) + reqMark + '</label>' +
+                            '<label class="nt-check-box"><input type="checkbox" class="nt-dyn-input" data-dyn-id="' + U.esc(f.id) + '" data-dyn-key="' + U.esc(f.key) + '" data-dyn-label="' + U.esc(f.label) + '" data-dyn-req="' + (f.required ? '1' : '0') + '"> <span>' + U.esc(f.placeholder || 'Yes') + '</span></label>' +
+                        '</div>';
+                    }
+                    var inpType = (f.type === 'number' || f.type === 'date') ? f.type : 'text';
+                    return '<div class="ticket-field-group">' +
+                        '<label class="ticket-field-label">' + U.esc(f.label) + reqMark + '</label>' +
+                        '<input type="' + inpType + '" class="ticket-field-input nt-dyn-input" data-dyn-id="' + U.esc(f.id) + '" data-dyn-key="' + U.esc(f.key) + '" data-dyn-label="' + U.esc(f.label) + '" data-dyn-req="' + (f.required ? '1' : '0') + '" placeholder="' + U.esc(f.placeholder || '') + '">' +
+                    '</div>';
+                }).join('');
+
                 var body =
                     '<div class="ticket-modal-body">' +
                     holWarningHtml +
 
-                    /* Section 1: Requester Details */
-                    '<div class="ticket-form-section">' +
-                        '<div class="ticket-form-section-title">' +
-                            '<span class="material-symbols-outlined">person</span> Requester Information' +
-                        '</div>' +
-                        '<div class="ticket-form-grid-2">' +
-                            '<div class="ticket-field-group">' +
-                                '<label class="ticket-field-label">Full Name <span class="req">*</span></label>' +
-                                '<input type="text" id="nReqName" class="ticket-field-input" value="' + U.esc(myName) + '" ' + (isStaff() ? '' : 'disabled') + ' placeholder="Requester Name">' +
+                    /* Section 1: Compact Requester Info (Name & Phone editable; Email & Org fixed from profile) */
+                    '<div class="ticket-form-section nt-req-compact">' +
+                        '<div class="nt-req-head">' +
+                            '<div class="ticket-form-section-title" style="margin:0;border:none;padding:0">' +
+                                '<span class="material-symbols-outlined">person</span> Requester' +
                             '</div>' +
-                            '<div class="ticket-field-group">' +
-                                '<label class="ticket-field-label">Email Address <span class="req">*</span></label>' +
-                                '<input type="email" id="nReqEmail" class="ticket-field-input" value="' + U.esc(myEmail) + '" ' + (isStaff() ? '' : 'disabled') + ' placeholder="Requester Email">' +
-                            '</div>' +
-                            '<div class="ticket-field-group">' +
-                                '<label class="ticket-field-label">Contact Phone</label>' +
-                                '<input type="text" id="nPhone" class="ticket-field-input" placeholder="+91 98765 43210">' +
-                            '</div>' +
-                            '<div class="ticket-field-group">' +
-                                '<label class="ticket-field-label">Company / Organization</label>' +
-                                '<input type="text" id="nCompany" class="ticket-field-input" placeholder="Organization or Client Name">' +
+                            '<div class="nt-locked-chips">' +
+                                '<span class="nt-locked-chip" title="Fetched from your profile (fixed)"><span class="material-symbols-outlined mi">lock</span>' + U.esc(myEmail) + '</span>' +
+                                '<span class="nt-locked-chip" title="Organization (fixed)"><span class="material-symbols-outlined mi">corporate_fare</span>' + U.esc(myOrg) + '</span>' +
                             '</div>' +
                         '</div>' +
+                        '<div class="ticket-form-grid-2 nt-req-grid">' +
+                            '<div class="ticket-field-group">' +
+                                '<label class="ticket-field-label">Name <span class="req">*</span></label>' +
+                                '<input type="text" id="nReqName" class="ticket-field-input" value="' + U.esc(myName) + '" placeholder="Your name">' +
+                            '</div>' +
+                            '<div class="ticket-field-group">' +
+                                '<label class="ticket-field-label">Contact Number</label>' +
+                                '<input type="text" id="nPhone" class="ticket-field-input" value="' + U.esc(myPhone) + '" placeholder="+91 98765 43210">' +
+                            '</div>' +
+                        '</div>' +
+                        '<input type="hidden" id="nReqEmail" value="' + U.esc(myEmail) + '">' +
+                        '<input type="hidden" id="nCompany" value="' + U.esc(myOrg) + '">' +
                     '</div>' +
 
-                    /* Section 2: Ticket Classification */
+                    /* Section 2: Dynamic Ticket Classification & Environment (admin-managed fields) */
                     '<div class="ticket-form-section">' +
-                        '<div class="ticket-form-section-title">' +
-                            '<span class="material-symbols-outlined">tune</span> Ticket Classification &amp; Environment' +
+                        '<div class="nt-req-head" style="margin-bottom:12px">' +
+                            '<div class="ticket-form-section-title" style="margin:0;border:none;padding:0">' +
+                                '<span class="material-symbols-outlined">tune</span> Ticket Classification &amp; Environment' +
+                            '</div>' +
+                            (can('settings.manage') && !isEndUser()
+                                ? '<button type="button" class="nt-manage-fields-link" onclick="UI.closeModal();Views.Settings.activeTab=\'fields\';if(location.hash!==\'#settings\'){location.hash=\'#settings\';}else{Views.Settings.render(\'fields\');}"><span class="material-symbols-outlined mi">edit_note</span> Manage Fields</button>'
+                                : '') +
                         '</div>' +
-                        '<div class="ticket-form-grid-3">' +
-                            '<div class="ticket-field-group">' +
-                                '<label class="ticket-field-label">Product / Service Type</label>' +
-                                '<select id="nDept" class="ticket-field-select">' +
-                                    '<option value="">Select Service / Department...</option>' +
-                                    deps.map(function (d) { return '<option' + (prefill.department === d ? ' selected' : '') + '>' + U.esc(d) + '</option>'; }).join('') +
-                                '</select>' +
-                            '</div>' +
-                            '<div class="ticket-field-group">' +
-                                '<label class="ticket-field-label">Priority Level</label>' +
-                                '<select id="nPriority" class="ticket-field-select">' +
-                                    S.boot.enums.priorities.map(function (p) { return '<option' + (p === 'Medium' ? ' selected' : '') + '>' + p + '</option>'; }).join('') +
-                                '</select>' +
-                            '</div>' +
-                            '<div class="ticket-field-group">' +
-                                '<label class="ticket-field-label">Tool / Application</label>' +
-                                '<select id="nTools" class="ticket-field-select">' +
-                                    '<option value="">Select Tool / Module...</option>' +
-                                    '<option>Helpdesk Portal</option>' +
-                                    '<option>CRM System</option>' +
-                                    '<option>HRMS &amp; Payroll</option>' +
-                                    '<option>Billing &amp; Invoices</option>' +
-                                    '<option>Google Workspace</option>' +
-                                    '<option>Other Application</option>' +
-                                '</select>' +
-                            '</div>' +
-                            '<div class="ticket-field-group">' +
-                                '<label class="ticket-field-label">Plan / Environment Status</label>' +
-                                '<input type="text" id="nPlanStatus" class="ticket-field-input" placeholder="e.g. Active, Enterprise, Production">' +
-                            '</div>' +
-                        '</div>' +
+                        '<div class="nt-class-grid">' + classFieldsHtml + '</div>' +
                     '</div>' +
 
                     /* Section 3: Issue Description */
@@ -2922,10 +3531,10 @@
                             '<div class="ticket-dropzone-icon">' +
                                 '<span class="material-symbols-outlined">cloud_upload</span>' +
                             '</div>' +
-                            '<div id="nFilesList" style="font-weight:600;font-size:13px;color:#334155;">' +
+                            '<div id="nFilesList" style="font-weight:600;font-size:13px;color:var(--text);">' +
                                 'Click to browse or drag &amp; drop files/screenshots here' +
                             '</div>' +
-                            '<div style="font-size:11.5px;color:#94a3b8;margin-top:4px;">Supports PNG, JPG, PDF, DOCX up to 25MB</div>' +
+                            '<div style="font-size:11.5px;color:var(--muted);margin-top:4px;">Supports PNG, JPG, PDF, DOCX up to 25MB</div>' +
                         '</div>' +
                     '</div>' +
 
@@ -2941,7 +3550,7 @@
                     '</div>';
 
                 UI.modal({
-                    title: '<div style="display:flex;align-items:center;gap:10px;"><div style="width:34px;height:34px;border-radius:8px;background:rgba(5,150,105,0.1);color:#059669;display:flex;align-items:center;justify-content:center;"><span class="material-symbols-outlined" style="font-size:20px;">add_task</span></div><div><div style="font-size:15.5px;font-weight:700;color:#0f172a;line-height:1.2;">Create Support Ticket</div><div style="font-size:11.5px;font-weight:400;color:#64748b;margin-top:2px;">Fill out the details below to raise a new incident or service request</div></div></div>',
+                    title: '<div style="display:flex;align-items:center;gap:10px;"><div class="nt-modal-ico"><span class="material-symbols-outlined">add_task</span></div><div><div style="font-size:15.5px;font-weight:700;line-height:1.2;">Create Support Ticket</div><div style="font-size:11.5px;font-weight:400;color:var(--muted);margin-top:2px;">Fill out the details below to raise a new incident or service request</div></div></div>',
                     wide: true,
                     body: body,
                     footer: [
@@ -2965,41 +3574,65 @@
                                     return UI.warn('Ticket submission is disabled on holidays / weekly off: ' + (hol.message || 'Today is a non-working day.'));
                                 }
 
+                                var reqName = ((document.getElementById('nReqName') || {}).value || '').trim();
+                                if (!reqName) return UI.warn('Name is required.');
+
                                 var terms = document.getElementById('nTerms').checked;
                                 if (!terms) return UI.warn('Please agree to the confirmation before submitting.');
 
                                 var issue = document.getElementById('nDesc').value;
                                 if (!issue.trim()) return UI.warn('Issue statement is required.');
 
-                                var planStatus = document.getElementById('nPlanStatus').value;
-                                var phone = document.getElementById('nPhone').value;
-                                var company = document.getElementById('nCompany').value;
-                                var pType = document.getElementById('nDept').value;
-                                var tools = document.getElementById('nTools').value;
+                                // Validate & collect dynamic admin-configured fields
+                                var customFields = {};
+                                var customLines = [];
+                                var dynErr = '';
+                                [].forEach.call(document.querySelectorAll('.nt-dyn-input'), function (el) {
+                                    if (dynErr) return;
+                                    var lbl = el.getAttribute('data-dyn-label') || el.getAttribute('data-dyn-key');
+                                    var key = el.getAttribute('data-dyn-key');
+                                    var isReq = el.getAttribute('data-dyn-req') === '1';
+                                    var val = el.type === 'checkbox' ? (el.checked ? 'Yes' : 'No') : String(el.value || '').trim();
+                                    if (isReq && (el.type === 'checkbox' ? !el.checked : !val)) {
+                                        dynErr = lbl + ' is required.';
+                                        return;
+                                    }
+                                    if (val && val !== 'No') {
+                                        customFields[key] = val;
+                                        customLines.push('[' + lbl + ': ' + val + ']');
+                                    }
+                                });
+                                if (dynErr) return UI.warn(dynErr);
+
+                                var phone = ((document.getElementById('nPhone') || {}).value || '').trim();
+                                var company = ((document.getElementById('nCompany') || {}).value || myOrg).trim();
+                                var pType = (document.getElementById('nDept') || {}).value || '';
+                                var priorityVal = (document.getElementById('nPriority') || {}).value || 'Medium';
 
                                 var finalDesc =
-                                    (planStatus ? '[Plan status: ' + planStatus + ']\n' : '') +
                                     (phone ? '[Phone: ' + phone + ']\n' : '') +
                                     (company ? '[Company: ' + company + ']\n' : '') +
                                     (pType ? '[Product type: ' + pType + ']\n' : '') +
-                                    (tools ? '[Tools: ' + tools + ']\n\n' : '\n') +
-                                    '**Issue Statement:**\n' + issue;
+                                    (customLines.length ? customLines.join('\n') + '\n' : '') +
+                                    '\n' + issue;
 
                                 var data = {
                                     subject: 'Support Request - ' + (pType || 'General'),
                                     description: finalDesc,
                                     department: pType,
-                                    priority: document.getElementById('nPriority').value,
-                                    category: document.getElementById('nCategory').value,
-                                    channel: document.getElementById('nChannel').value,
-                                    tags: tools ? tools : '',
+                                    priority: priorityVal,
+                                    category: (document.getElementById('nCategory') || {}).value || '',
+                                    channel: (document.getElementById('nChannel') || {}).value || 'Portal',
+                                    tags: customFields.tool || '',
                                     templateId: '',
+                                    customerPhone: phone,
+                                    companyName: company,
+                                    requesterEmail: myEmail,
+                                    requesterName: reqName,
+                                    customFields: customFields,
                                     attachments: Views.NewTicket.pendingFiles,
                                     adminOverride: hasAdminOverride
                                 };
-
-                                var re = document.getElementById('nReqEmail'); if (re && re.value) data.requesterEmail = re.value;
-                                var rn = document.getElementById('nReqName'); if (rn && rn.value) data.requesterName = rn.value;
 
                                 UI.busy(true, 'Submitting ticket & attachments…');
                                 Views.NewTicket.isSubmitting = true;
@@ -3007,8 +3640,20 @@
                                 if (btn) { btn.innerHTML = 'Submitting...'; btn.style.opacity = '0.7'; btn.style.cursor = 'not-allowed'; }
 
                                 API.call('createTicket', data).then(function (r) {
-                                    UI.busy(false); Views.NewTicket.isSubmitting = false; UI.closeModal(); UI.ok('Submitted successfully');
-                                    if (['tickets', 'mine', 'unassigned'].indexOf(S.route) >= 0) Views.Tickets.load();
+                                    UI.busy(false);
+                                    Views.NewTicket.isSubmitting = false;
+                                    UI.closeModal();
+                                    var ticketId = (r && (r.id || (r.data && r.data.id))) || (r && r.ticketNo ? 'TICK-' + r.ticketNo : '');
+                                    Views.NewTicket.showRaisedSuccess({
+                                        id: ticketId,
+                                        priority: priorityVal,
+                                        department: pType || 'Support'
+                                    });
+                                    if (['tickets', 'mine', 'unassigned', 'unresolved'].indexOf(S.route) >= 0 && Views.Tickets && Views.Tickets.load) Views.Tickets.load();
+                                    if (isEndUser() && Views.UserPortal) {
+                                        if (S.route === 'userhome') Views.UserPortal.renderHome();
+                                        else if (S.route === 'mytickets') Views.UserPortal.renderMyTickets();
+                                    }
                                 }).catch(function (e) {
                                     UI.busy(false); Views.NewTicket.isSubmitting = false;
                                     if (btn) { btn.innerHTML = 'Submit Ticket'; btn.style.opacity = '1'; btn.style.cursor = 'pointer'; }

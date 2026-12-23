@@ -5,9 +5,18 @@ USE ticketsystem;
 CREATE TABLE IF NOT EXISTS organizations (
     id VARCHAR(50) PRIMARY KEY,
     name VARCHAR(150) NOT NULL,
+    slug VARCHAR(100),
     domain VARCHAR(100),
+    customDomain VARCHAR(150),
     logo TEXT,
     plan VARCHAR(50) DEFAULT 'Enterprise',
+    planTier VARCHAR(50) DEFAULT 'Enterprise',
+    batch VARCHAR(50) DEFAULT 'Core',
+    maxUsers INT DEFAULT 50,
+    expiryDate VARCHAR(32),
+    salesPerson VARCHAR(100),
+    contactEmail VARCHAR(150),
+    ownerUserId VARCHAR(50),
     status VARCHAR(30) DEFAULT 'Active',
     settingsJson TEXT,
     createdTs BIGINT
@@ -52,11 +61,14 @@ CREATE TABLE IF NOT EXISTS users (
     name VARCHAR(100),
     email VARCHAR(100) UNIQUE,
     role VARCHAR(50) DEFAULT 'user',
+    isProtected TINYINT(1) DEFAULT 0,
+    assignedAdminBy VARCHAR(50),
     phone VARCHAR(50),
     jobTitle VARCHAR(100),
     departmentId VARCHAR(50),
     status VARCHAR(30) DEFAULT 'Active',
     avatar TEXT,
+    permissionsJson TEXT,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 

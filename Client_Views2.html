@@ -35,7 +35,22 @@
         },
         paint: function () {
             var d = Views.Analytics.data, box = document.getElementById('anBody');
-            if (!d) return;
+            if (!d || !box) return;
+            // Defensive normalization so no tab ever crashes on partial payloads
+            d.days = d.days || Views.Analytics.days || 30;
+            d.trend = Array.isArray(d.trend) ? d.trend : [];
+            d.statusMix = Array.isArray(d.statusMix) ? d.statusMix : [];
+            d.priorityMix = Array.isArray(d.priorityMix) ? d.priorityMix : [];
+            d.channelMix = Array.isArray(d.channelMix) ? d.channelMix : [];
+            d.categoryMix = Array.isArray(d.categoryMix) ? d.categoryMix : [];
+            d.agents = Array.isArray(d.agents) ? d.agents : [];
+            d.departments = Array.isArray(d.departments) ? d.departments : [];
+            d.csat = d.csat || { avgRating: 0, nps: 0, responses: 0, detractors: 0 };
+            d.sla = d.sla || { firstResponse: { pct: 0, met: 0, total: 0 }, resolution: { pct: 0, met: 0, total: 0 }, breachedOpen: 0 };
+            d.reopen = d.reopen || { reopenLimit: 3, totalReopened: 0, reopenRate: 0, avgReopens: 0, limitReached: 0, distribution: [], byDepartment: [], byReason: [], recent: [] };
+            d.predictions = d.predictions || { model: 'N/A', trendDirection: 'stable', slope: 0, r2: 0, expectedWeeklyVolume: 0, peakDay: { day: '—', counts: [] }, peakHour: { hour: 0, counts: [] }, avgResolutionHrs: 0, next7: [], classifier: { accuracy: 0, sample: 0 }, riskyTickets: [] };
+            d.anomalies = (d.anomalies && !Array.isArray(d.anomalies)) ? d.anomalies : { count: 0, baseline: { meanCreated: 0, sdCreated: 0, days: d.days }, items: [] };
+            d.heatmap = Array.isArray(d.heatmap) && d.heatmap.length === 7 ? d.heatmap : Array.from({ length: 7 }, function () { return Array(24).fill(0); });
             var t = Views.Analytics.tab;
             if (t === 'overview') {
                 box.innerHTML = '<div class="grid g2">' +
@@ -163,6 +178,7 @@
                     Charts.line([{ name: 'Tickets', data: d.predictions.peakHour.counts.map(function (x) { return x.value; }), color: '#8b5cf6', area: true }],
                         { labels: d.predictions.peakHour.counts.map(function (x) { return x.label; }), h: 160 }) + '</div></div></div>';
             }
+            if (window.AnimFX) setTimeout(function () { AnimFX.run(box); }, 30);
         }
     };
 
@@ -353,10 +369,10 @@
                             return '<div style="display:flex;align-items:center;gap:10px;margin-bottom:10px;cursor:pointer" onclick="Views.Csat.filterByRating(' + x.rating + ')" title="Filter ' + x.rating + ' star reviews">' +
                                 '<div style="font-size:12.5px;font-weight:700;width:40px;color:#334155">' + x.rating + ' <span class="material-symbols-outlined mi star-ico">star</span></div>' +
                                 '<div style="flex:1;background:#f1f5f9;border-radius:6px;height:9px;overflow:hidden">' +
-                                    '<div style="background:' + col + ';height:100%;border-radius:6px;width:' + pct + '%;transition:width .4s ease"></div>' +
+                                    '<div class="anim-bar-fill" data-anim-w="' + pct + '%" style="background:' + col + ';height:100%;border-radius:6px;width:0%"></div>' +
                                 '</div>' +
-                                '<div style="font-size:12px;font-weight:600;color:#64748b;width:34px;text-align:right">' + x.count + '</div>' +
-                                '<div style="font-size:11px;color:#94a3b8;width:36px;text-align:right">' + pct + '%</div>' +
+                                '<div class="anim-num" style="font-size:12px;font-weight:600;color:#64748b;width:34px;text-align:right">' + x.count + '</div>' +
+                                '<div class="anim-num" style="font-size:11px;color:#94a3b8;width:36px;text-align:right">' + pct + '%</div>' +
                             '</div>';
                         }).join('') +
                     '</div>' +
@@ -433,9 +449,9 @@
                                     '<td>' +
                                         '<div style="display:flex;align-items:center;gap:8px">' +
                                             '<div style="flex:1;background:#e2e8f0;border-radius:4px;height:7px;width:70px;overflow:hidden">' +
-                                                '<div style="background:' + (a.satisfactionPct >= 80 ? '#10b981' : a.satisfactionPct >= 50 ? '#f59e0b' : '#ef4444') + ';height:100%;width:' + a.satisfactionPct + '%"></div>' +
+                                                '<div class="anim-bar-fill" data-anim-w="' + a.satisfactionPct + '%" style="background:' + (a.satisfactionPct >= 80 ? '#10b981' : a.satisfactionPct >= 50 ? '#f59e0b' : '#ef4444') + ';height:100%;width:0%;border-radius:4px"></div>' +
                                             '</div>' +
-                                            '<span style="font-size:12px;font-weight:700">' + a.satisfactionPct + '%</span>' +
+                                            '<span class="anim-num" style="font-size:12px;font-weight:700">' + a.satisfactionPct + '%</span>' +
                                         '</div>' +
                                     '</td>' +
                                     '<td><span class="tag" style="font-weight:700;font-size:11.5px;background:' + (a.avgRating >= 4.7 ? '#eff6ff' : a.avgRating >= 4.0 ? '#f0fdf4' : '#fef2f2') + ';color:' + (a.avgRating >= 4.7 ? '#2563eb' : a.avgRating >= 4.0 ? '#16a34a' : '#dc2626') + '">' + U.esc(a.badge) + '</span></td>' +
@@ -517,6 +533,7 @@
             '</div>';
 
             view().innerHTML = html;
+            if (window.AnimFX) setTimeout(function () { AnimFX.run(view()); }, 40);
 
             // Bind search listener
             var searchInput = document.getElementById('csatSearch');
@@ -1024,7 +1041,7 @@
             var dept = document.getElementById('tmDept') ? document.getElementById('tmDept').value : '';
             var active = document.getElementById('tmActive') ? document.getElementById('tmActive').value : '';
 
-            API.call('listUsers', { query: q, role: role, departmentId: dept, active: active })
+            API.call('listUsers', { organizationId: activeOrgId(), query: q, role: role, departmentId: dept, active: active })
                 .then(function (r) {
                     Views.Users.items = r.items || [];
                     if (r.stats) Views.Users.stats = r.stats;
@@ -1135,6 +1152,7 @@
             }
 
             view().innerHTML = html;
+            if (window.AnimFX) setTimeout(function () { AnimFX.run(view()); }, 40);
 
             if (cur === 'active') {
                 ['tmQ', 'tmDept', 'tmActive', 'tmRole'].forEach(function (id) {
@@ -1234,23 +1252,36 @@
             var colorIdx = Math.abs((u.name || u.email || '').split('').reduce(function (a, c) { return a + c.charCodeAt(0); }, 0)) % bgColors.length;
             var avatarBg = bgColors[colorIdx];
 
-            var roleColor = u.role === 'admin' ? 'background:#f3e8ff;color:#7e22ce;border:1px solid #e9d5ff' :
-                u.role === 'manager' ? 'background:#eff6ff;color:#1d4ed8;border:1px solid #dbeafe' :
+            var isOwner = u.role === 'company_admin' || !!u.isProtected;
+            var isDelegatedAdmin = u.role === 'org_admin';
+            var roleColor = isOwner ? 'background:#fef3c7;color:#92400e;border:1px solid #fde68a' :
+                isDelegatedAdmin ? 'background:#eff6ff;color:#1d4ed8;border:1px solid #bfdbfe' :
+                u.role === 'admin' || u.role === 'super_admin' ? 'background:#f3e8ff;color:#7e22ce;border:1px solid #e9d5ff' :
+                u.role === 'manager' || u.role === 'support_manager' ? 'background:#eff6ff;color:#1d4ed8;border:1px solid #dbeafe' :
                 'background:#f1f5f9;color:#475569;border:1px solid #e2e8f0';
+            var roleLabel = isOwner ? 'Company Admin (Owner)' : (isDelegatedAdmin ? 'Company Admin (Delegate)' : (u.role || 'user'));
 
             var warnings = [];
             if (!u.departmentId && !u.departmentName) warnings.push('Dept');
             var userPerms = u.permissions || {};
             var grantedCount = Object.keys(userPerms).filter(function (k) { return userPerms[k]; }).length;
 
-            return '<div class="tm-user-card ' + (isSel ? 'selected' : '') + '" style="' + (isSel ? 'border-color:#fda4af;background:#fff5f5' : '') + '">' +
-                '<input type="checkbox" ' + (isSel ? 'checked' : '') + ' onclick="Views.Users.toggleSelectUser(\'' + u.id + '\', event)" style="cursor:pointer">' +
+            var canDelegate = canAssignAdmins() && !isOwner && u.role !== 'super_admin' && u.role !== 'admin';
+            var delegateBtn = canDelegate
+                ? (isDelegatedAdmin
+                    ? '<button class="btn sm" style="background:#fef3c7;color:#92400e;border:1px solid #fde68a;font-weight:600;display:flex;align-items:center;gap:4px;" onclick="Views.Users.toggleCompanyAdmin(\'' + u.id + '\', \'' + U.esc(u.name || u.email) + '\', false)" title="Revoke delegated Company Admin rights"><span class="material-symbols-outlined" style="font-size:15px;">remove_moderator</span> Revoke Admin</button>'
+                    : '<button class="btn sm" style="background:#eff6ff;color:#1d4ed8;border:1px solid #bfdbfe;font-weight:600;display:flex;align-items:center;gap:4px;" onclick="Views.Users.toggleCompanyAdmin(\'' + u.id + '\', \'' + U.esc(u.name || u.email) + '\', true)" title="Assign Company Admin rights for this company"><span class="material-symbols-outlined" style="font-size:15px;">add_moderator</span> Make Admin</button>')
+                : '';
+
+            return '<div class="tm-user-card ' + (isSel ? 'selected' : '') + '" style="' + (isSel ? 'border-color:#fda4af;background:#fff5f5' : (isOwner ? 'border-color:#fde68a;background:#fffdf5' : '')) + '">' +
+                '<input type="checkbox" ' + (isSel ? 'checked' : '') + ' ' + (isOwner ? 'disabled title="Primary Company Admin is protected from bulk removal"' : '') + ' onclick="Views.Users.toggleSelectUser(\'' + u.id + '\', event)" style="cursor:' + (isOwner ? 'not-allowed' : 'pointer') + '">' +
                 '<div class="tm-user-avatar" style="background:' + avatarBg + '">' + initials + '</div>' +
                 '<div class="tm-user-details">' +
                     '<div class="tm-user-top">' +
                         '<span class="tm-user-name">' + U.esc(u.name || 'Unnamed') + '</span>' +
                         (u.isActive ? '<span class="tm-badge-active">Active</span>' : '<span class="tm-badge-inactive">Disabled</span>') +
-                        '<span class="pill" style="' + roleColor + ';font-size:11px;font-weight:700">' + U.esc(u.role || 'user') + '</span>' +
+                        '<span class="pill" style="' + roleColor + ';font-size:11px;font-weight:700;display:inline-flex;align-items:center;gap:3px">' + (isOwner ? '<span class="material-symbols-outlined" style="font-size:12px">shield_person</span> ' : '') + U.esc(roleLabel) + '</span>' +
+                        (isOwner ? '<span class="pill" style="background:#fff7ed;color:#c2410c;border:1px solid #fed7aa;font-size:10.5px;font-weight:700;display:inline-flex;align-items:center;gap:3px"><span class="material-symbols-outlined" style="font-size:12px">lock</span> Protected</span>' : '') +
                         '<span class="pill" style="background:#f0fdf4;color:#166534;border:1px solid #bbf7d0;font-size:11px;font-weight:600;display:inline-flex;align-items:center;gap:3px;"><span class="material-symbols-outlined" style="font-size:12px;">verified_user</span> ' + grantedCount + ' perms</span>' +
                         (warnings.length ? '<span class="tm-badge-warning" title="Missing ' + warnings.join(', ') + '"><span class="material-symbols-outlined" style="font-size:13px">warning</span> ' + warnings.length + ' missing</span>' : '') +
                     '</div>' +
@@ -1262,19 +1293,44 @@
                         (u.openTicketsCount ? '<span class="pill" style="background:#e0e7ff;color:#4338ca;font-size:11px">' + u.openTicketsCount + ' active tickets</span>' : '') +
                     '</div>' +
                 '</div>' +
-                '<div class="tm-user-actions" style="display:flex;align-items:center;gap:6px;">' +
+                '<div class="tm-user-actions" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;justify-content:flex-end;">' +
+                    delegateBtn +
                     '<button class="btn sm" style="background:#ecfdf5;color:#065f46;border:1px solid #a7f3d0;font-weight:600;display:flex;align-items:center;gap:4px;" onclick="Views.Users.openPermissionsModal(\'' + u.id + '\')" title="Configure Granular Access & Permissions"><span class="material-symbols-outlined" style="font-size:16px;">admin_panel_settings</span> Access</button>' +
                     '<button class="btn sm" onclick="Views.Users.edit(\'' + u.id + '\')" title="Edit profile"><span class="material-symbols-outlined" style="font-size:16px">edit</span> Edit</button>' +
                     '<button class="btn sm ghost" onclick="Views.Users.resetPw(\'' + U.esc(u.email) + '\')" title="Reset Password"><span class="material-symbols-outlined" style="font-size:16px">key</span></button>' +
-                    '<button class="btn sm ghost" style="color:#ef4444" onclick="Views.Users.del(\'' + u.id + '\')" title="Delete Member"><span class="material-symbols-outlined" style="font-size:16px">delete</span></button>' +
+                    (isOwner
+                        ? '<button class="btn sm ghost" disabled style="color:#cbd5e1;cursor:not-allowed" title="Protected: Primary Company Admin cannot be deleted or removed"><span class="material-symbols-outlined" style="font-size:16px">lock</span></button>'
+                        : '<button class="btn sm ghost" style="color:#ef4444" onclick="Views.Users.del(\'' + u.id + '\')" title="Delete Member"><span class="material-symbols-outlined" style="font-size:16px">delete</span></button>') +
                 '</div>' +
             '</div>';
+        },
+
+        toggleCompanyAdmin: function (userId, name, grant) {
+            var title = grant ? 'Assign Company Admin Rights' : 'Revoke Company Admin Rights';
+            var msg = grant
+                ? 'Grant <b>Company Admin</b> rights to <b>' + U.esc(name) + '</b>? They will be able to manage company settings, integrations, users, departments, and tickets (but cannot delete or demote the Primary Company Admin).'
+                : 'Revoke <b>Company Admin</b> rights from <b>' + U.esc(name) + '</b>? Their role will revert to Support Agent.';
+            UI.confirm(title, msg, grant ? 'Grant Admin Rights' : 'Revoke Rights', !grant).then(function (y) {
+                if (!y) return;
+                API.call('assignCompanyAdmin', {
+                    userId: userId,
+                    grant: !!grant,
+                    fallbackRole: 'agent',
+                    organizationId: activeOrgId(),
+                    actorId: S.user && S.user.id
+                }).then(function () {
+                    UI.ok(grant ? (name + ' is now a Company Admin.') : ('Admin rights revoked for ' + name + '.'));
+                    Views.Users.load();
+                    Actions.reloadBoot();
+                }).catch(UI.err);
+            });
         },
 
         openPermissionsModal: function (id) {
             var u = (Views.Users.items || []).filter(function (x) { return x.id === id; })[0];
             if (!u) return;
 
+            var isOwner = u.role === 'company_admin' || !!u.isProtected;
             var perms = Object.assign({}, u.permissions || {});
             
             var permGroups = [
@@ -1301,19 +1357,21 @@
                         { key: 'canViewReports', label: 'Report Center Access', desc: 'View global operational summaries' }
                     ]
                 },
-                {
-                    category: 'Administration & System',
-                    icon: 'admin_panel_settings',
-                    color: '#10b981',
-                    items: [
-                        { key: 'canManageUsers', label: 'Manage Team & Users', desc: 'Add, edit, invite and modify staff members' },
-                        { key: 'canManageSettings', label: 'General & Org Settings', desc: 'Configure company branding & credentials' },
-                        { key: 'settings.manage', label: 'System Configuration', desc: 'Full backend configurations' },
-                        { key: 'user.read', label: 'View User Directory', desc: 'Search and inspect team contact cards' },
-                        { key: 'department.manage', label: 'Departments & Teams', desc: 'Create departments, SLAs and routing' },
-                        { key: 'rule.manage', label: 'Automation Rules', desc: 'Setup auto-assignment & SLA trigger workflows' }
-                    ]
-                },
+                    {
+                        category: 'Administration & System',
+                        icon: 'admin_panel_settings',
+                        color: '#10b981',
+                        items: [
+                            { key: 'canManageUsers', label: 'Manage Team & Users', desc: 'Add, edit, invite and modify staff members' },
+                            { key: 'canManageSettings', label: 'General & Org Settings', desc: 'Configure company branding & credentials' },
+                            { key: 'integrations.manage', label: 'Integrations & Webhooks', desc: 'Configure Slack, WhatsApp, SMTP & webhooks' },
+                            { key: 'admin.assign', label: 'Assign Company Admins', desc: 'Promote or revoke delegated Company Admin rights' },
+                            { key: 'settings.manage', label: 'System Configuration', desc: 'Full backend configurations' },
+                            { key: 'user.read', label: 'View User Directory', desc: 'Search and inspect team contact cards' },
+                            { key: 'department.manage', label: 'Departments & Teams', desc: 'Create departments, SLAs and routing' },
+                            { key: 'rule.manage', label: 'Automation Rules', desc: 'Setup auto-assignment & SLA trigger workflows' }
+                        ]
+                    },
                 {
                     category: 'Templates & Content',
                     icon: 'inventory_2',
@@ -1335,9 +1393,11 @@
                         '</div>' +
                     '</div>' +
                     '<div style="display:flex;gap:6px;flex-wrap:wrap;">' +
-                        '<button class="btn sm" style="font-size:12px;" onclick="Views.Users.setAllPermToggles(true)"><span class="material-symbols-outlined" style="font-size:14px;">done_all</span> Grant All</button>' +
-                        '<button class="btn sm" style="font-size:12px;" onclick="Views.Users.setPermRoleDefaults(\'' + u.role + '\')"><span class="material-symbols-outlined" style="font-size:14px;">restart_alt</span> Role Defaults</button>' +
-                        '<button class="btn sm ghost" style="font-size:12px;color:#ef4444;" onclick="Views.Users.setAllPermToggles(false)"><span class="material-symbols-outlined" style="font-size:14px;">block</span> Revoke All</button>' +
+                        (isOwner
+                            ? '<span class="pill" style="background:#fef3c7;color:#92400e;border:1px solid #fde68a;font-weight:700;display:inline-flex;align-items:center;gap:4px"><span class="material-symbols-outlined" style="font-size:14px">lock</span> Protected Owner — Full Rights Locked</span>'
+                            : '<button class="btn sm" style="font-size:12px;" onclick="Views.Users.setAllPermToggles(true)"><span class="material-symbols-outlined" style="font-size:14px;">done_all</span> Grant All</button>' +
+                              '<button class="btn sm" style="font-size:12px;" onclick="Views.Users.setPermRoleDefaults(\'' + u.role + '\')"><span class="material-symbols-outlined" style="font-size:14px;">restart_alt</span> Role Defaults</button>' +
+                              '<button class="btn sm ghost" style="font-size:12px;color:#ef4444;" onclick="Views.Users.setAllPermToggles(false)"><span class="material-symbols-outlined" style="font-size:14px;">block</span> Revoke All</button>') +
                     '</div>' +
                 '</div>' +
                 
@@ -1358,7 +1418,7 @@
                                             '<div style="font-size:10.5px;color:#94a3b8;font-family:monospace;margin-top:1px;">' + U.esc(item.key) + '</div>' +
                                         '</div>' +
                                         '<label class="toggle-switch" style="flex-shrink:0;">' +
-                                            '<input type="checkbox" class="perm-modal-tick" data-key="' + item.key + '" ' + (isChecked ? 'checked' : '') + '>' +
+                                            '<input type="checkbox" class="perm-modal-tick" data-key="' + item.key + '" ' + (isChecked ? 'checked' : '') + (isOwner ? ' disabled' : '') + '>' +
                                             '<span class="slider"></span>' +
                                         '</label>' +
                                     '</div>';
@@ -1404,16 +1464,19 @@
         },
 
         setPermRoleDefaults: function (role) {
-            var isAdmin = (role === 'admin' || role === 'super_admin' || role === 'org_admin');
+            var isFullAdmin = (role === 'admin' || role === 'super_admin' || role === 'company_admin');
+            var isDelegatedAdmin = (role === 'org_admin');
             var isManager = (role === 'manager' || role === 'support_manager');
             var isAgent = (role === 'agent');
             
             document.querySelectorAll('.perm-modal-tick').forEach(function (inp) {
                 var k = inp.dataset.key;
-                if (isAdmin) {
+                if (isFullAdmin) {
                     inp.checked = true;
+                } else if (isDelegatedAdmin) {
+                    inp.checked = (k !== 'admin.assign');
                 } else if (isManager) {
-                    inp.checked = ['canDeleteTicket', 'canManageSettings', 'settings.manage', 'department.manage', 'rule.manage'].indexOf(k) === -1;
+                    inp.checked = ['canDeleteTicket', 'canManageSettings', 'integrations.manage', 'admin.assign', 'settings.manage', 'department.manage', 'rule.manage'].indexOf(k) === -1;
                 } else if (isAgent) {
                     inp.checked = ['ticket.create', 'ticket.read', 'analytics.read', 'savedreply.manage', 'template.manage', 'user.read'].indexOf(k) !== -1;
                 } else {
@@ -1446,8 +1509,14 @@
                 '<div class="row2">' +
                     '<div class="field"><label>Member Email Address *</label><input type="email" id="invEmail" placeholder="colleague@company.com" required></div>' +
                     '<div class="field"><label>Role *</label><select id="invRole">' +
-                        (S.boot.enums.roles || ['admin', 'manager', 'agent', 'user']).map(function (r) {
-                            return '<option value="' + r + '" ' + (r === 'agent' ? 'selected' : '') + '>' + r.toUpperCase() + '</option>';
+                        (S.boot.enums.roles || ['org_admin', 'support_manager', 'agent', 'user']).filter(function (r) {
+                            if (r === 'company_admin') return false;
+                            if (r === 'super_admin' && !isSuperAdmin()) return false;
+                            if (r === 'org_admin' && !canAssignAdmins()) return false;
+                            return true;
+                        }).map(function (r) {
+                            var lbl = r === 'org_admin' ? 'COMPANY ADMIN (DELEGATE)' : r.toUpperCase();
+                            return '<option value="' + r + '" ' + (r === 'agent' ? 'selected' : '') + '>' + lbl + '</option>';
                         }).join('') +
                     '</select></div>' +
                 '</div>' +
@@ -1465,7 +1534,7 @@
                             var role = document.getElementById('invRole').value;
                             if (!email || !email.includes('@')) return UI.err('Please enter a valid email address');
                             UI.busy(true, 'Sending invitation...');
-                            API.call('inviteUserToOrg', { email: email, role: role }).then(function (res) {
+                            API.call('inviteUserToOrg', { organizationId: activeOrgId(), email: email, role: role }).then(function (res) {
                                 UI.busy(false);
                                 UI.closeModal();
                                 UI.ok('Invitation sent to ' + email);
@@ -1489,8 +1558,14 @@
                 '</div>' +
                 '<div class="row2">' +
                     '<div class="field"><label>Default Role</label><select id="bulkRole">' +
-                        (S.boot.enums.roles || ['admin', 'manager', 'agent', 'user']).map(function (r) {
-                            return '<option value="' + r + '" ' + (r === 'agent' ? 'selected' : '') + '>' + r.toUpperCase() + '</option>';
+                        (S.boot.enums.roles || ['org_admin', 'support_manager', 'agent', 'user']).filter(function (r) {
+                            if (r === 'company_admin') return false;
+                            if (r === 'super_admin' && !isSuperAdmin()) return false;
+                            if (r === 'org_admin' && !canAssignAdmins()) return false;
+                            return true;
+                        }).map(function (r) {
+                            var lbl = r === 'org_admin' ? 'COMPANY ADMIN (DELEGATE)' : r.toUpperCase();
+                            return '<option value="' + r + '" ' + (r === 'agent' ? 'selected' : '') + '>' + lbl + '</option>';
                         }).join('') +
                     '</select></div>' +
                     '<div class="field"><label>Default Department</label><select id="bulkDept"><option value="">— Unassigned —</option>' +
@@ -1703,18 +1778,28 @@
 
         edit: function (id) {
             var u = id ? Views.Users.items.filter(function (x) { return x.id === id; })[0] : null;
+            var isOwner = u && (u.role === 'company_admin' || !!u.isProtected);
             var deps = S.boot.departments || [];
+            var availRoles = (S.boot.enums.roles || ['org_admin', 'support_manager', 'agent', 'user']).filter(function (r) {
+                if (isOwner) return true;
+                if (r === 'company_admin') return false; // Provisioned only via Super Admin owner assignment
+                if (r === 'org_admin' && !canAssignAdmins()) return false;
+                if (r === 'super_admin' && !isSuperAdmin()) return false;
+                return true;
+            });
             UI.modal({
                 title: u ? '<span class="material-symbols-outlined">edit</span> Edit Member: ' + U.esc(u.name) : '＋ Add User',
                 wide: true,
-                body: '<div class="row2">' +
+                body: (isOwner ? '<div class="alert warn" style="margin-bottom:12px;display:flex;align-items:center;gap:8px"><span class="material-symbols-outlined" style="font-size:18px">lock</span><span><b>Primary Company Admin (Protected):</b> Role and Active status are permanently locked. No one can remove, deactivate, or demote this account.</span></div>' : '') +
+                '<div class="row2">' +
                     '<div class="field"><label>Full Name *</label><input type="text" id="uName" value="' + U.esc(u ? u.name : '') + '" required></div>' +
                     '<div class="field"><label>Email Address *</label><input type="email" id="uEmail" value="' + U.esc(u ? u.email : '') + '" required></div>' +
                 '</div>' +
                 '<div class="row3">' +
-                    '<div class="field"><label>Role</label><select id="uRoleSel">' +
-                        (S.boot.enums.roles || ['admin', 'manager', 'agent', 'user']).map(function (r) {
-                            return '<option value="' + r + '"' + (u && u.role === r ? ' selected' : '') + '>' + r.toUpperCase() + '</option>';
+                    '<div class="field"><label>Role</label><select id="uRoleSel"' + (isOwner ? ' disabled' : '') + '>' +
+                        availRoles.map(function (r) {
+                            var lbl = r === 'company_admin' ? 'COMPANY ADMIN (OWNER)' : (r === 'org_admin' ? 'COMPANY ADMIN (DELEGATE)' : r.toUpperCase());
+                            return '<option value="' + r + '"' + (u && u.role === r ? ' selected' : '') + '>' + lbl + '</option>';
                         }).join('') +
                     '</select></div>' +
                     '<div class="field"><label>Department</label><select id="uDept"><option value="">— Unassigned —</option>' +
@@ -1731,8 +1816,8 @@
                     '<div class="field"><label>' + (u ? 'Update Password (leave blank to keep)' : 'Temporary Password') + '</label><input type="text" id="uPass" placeholder="min 8 chars"></div>' +
                 '</div>' +
                 '<div style="margin-top:10px;background:#f8fafc;padding:12px;border-radius:8px;border:1px solid #e2e8f0">' +
-                    '<label class="check" style="font-weight:600;margin-bottom:6px"><input type="checkbox" id="uActive" ' + (!u || u.isActive ? 'checked' : '') + '> Active Account</label>' +
-                    '<div style="font-size:12px;color:#64748b">Inactive members cannot log in or have new tickets assigned to them.</div>' +
+                    '<label class="check" style="font-weight:600;margin-bottom:6px"><input type="checkbox" id="uActive" ' + (!u || u.isActive ? 'checked' : '') + (isOwner ? ' disabled' : '') + '> Active Account</label>' +
+                    '<div style="font-size:12px;color:#64748b">' + (isOwner ? 'Protected Company Admin accounts must always remain Active.' : 'Inactive members cannot log in or have new tickets assigned to them.') + '</div>' +
                 '</div>',
                 footer: [
                     { label: 'Cancel', cls: 'btn', fn: UI.closeModal },
@@ -1743,6 +1828,7 @@
                             if (!name || !email) return UI.err('Name and email are required');
                             var data = {
                                 id: u ? u.id : '',
+                                organizationId: (u && u.organizationId) || activeOrgId(),
                                 name: name,
                                 email: email,
                                 role: document.getElementById('uRoleSel').value,
@@ -1779,6 +1865,10 @@
         },
 
         del: function (id) {
+            var u = (Views.Users.items || []).filter(function (x) { return x.id === id; })[0];
+            if (u && (u.role === 'company_admin' || u.isProtected)) {
+                return UI.err('The Primary Company Admin is permanently protected and cannot be deleted or removed.');
+            }
             UI.confirm('Delete User', 'Are you sure? User will be removed from active assignments.', 'Delete', true).then(function (y) {
                 if (!y) return;
                 API.call('deleteUser', { id: id }).then(function () {
@@ -2903,14 +2993,18 @@
                 { id: 'general', label: 'General & Policies', icon: 'tune' },
                 { id: 'org', label: 'Organization & Hours', icon: 'business' },
                 { id: 'holidays', label: 'Holidays & Weekly Off', icon: 'calendar_month' },
+                { id: 'fields', label: 'Ticket Fields', icon: 'dynamic_form' },
                 { id: 'sla', label: 'SLA & Automation', icon: 'timer' },
                 { id: 'email', label: 'Email & Security', icon: 'shield_lock' },
                 { id: 'branding', label: 'Branding & Locale', icon: 'palette' },
                 { id: 'legal', label: 'Legal & Compliance', icon: 'gavel' },
                 { id: 'health', label: 'System Health', icon: 'health_and_safety' }
             ];
+            if (isAdmin() || can('integrations.manage') || can('canManageSettings') || can('settings.manage')) {
+                tabs.splice(6, 0, { id: 'integrations', label: 'Integrations & Webhooks', icon: 'extension' });
+            }
 
-            var hideTopSave = (cur === 'legal' || cur === 'health' || cur === 'org' || cur === 'holidays');
+            var hideTopSave = (cur === 'legal' || cur === 'health' || cur === 'org' || cur === 'holidays' || cur === 'fields' || cur === 'integrations');
             var html = '<div class="set-shell">' +
                 '<div class="set-topbar">' +
                     '<div class="set-tabs" role="tablist">' +
@@ -2947,6 +3041,7 @@
                     '<div class="card" style="grid-column:1 / -1"><div class="hd"><h3><span class="material-symbols-outlined mi">campaign</span> Broadcast Announcement Pop-up</h3><div class="spacer"></div><button type="button" class="btn sm" onclick="Views.Settings.previewBroadcast()"><span class="material-symbols-outlined mi">visibility</span> Preview</button><button type="button" class="btn primary sm" onclick="Views.Settings.saveBroadcast()"><span class="material-symbols-outlined mi">send</span> Publish Notice</button></div><div class="bd" id="setBroadcastBox">' + Skeleton.text(3) + '</div></div>' +
                     '<div class="card" style="grid-column:1 / -1"><div class="hd"><h3><span class="material-symbols-outlined mi">link</span> Related Workspace Controls</h3></div><div class="bd set-quick-links">' +
                         '<button type="button" class="btn" onclick="Views.Settings.switchTab(\'org\')"><span class="material-symbols-outlined mi">business</span> Organization &amp; Hours</button>' +
+                        '<button type="button" class="btn" onclick="Views.Settings.switchTab(\'integrations\')"><span class="material-symbols-outlined mi">extension</span> Integrations &amp; Webhooks</button>' +
                         '<button type="button" class="btn" onclick="Views.Settings.switchTab(\'holidays\')"><span class="material-symbols-outlined mi">event_busy</span> Holidays &amp; Weekly Off</button>' +
                         '<button type="button" class="btn" onclick="location.hash=\'#departments\'"><span class="material-symbols-outlined mi">domain</span> Departments &amp; Routing</button>' +
                         '<button type="button" class="btn" onclick="location.hash=\'#rules\'"><span class="material-symbols-outlined mi">bolt</span> Automation Rules</button>' +
@@ -2957,6 +3052,11 @@
                 html += '<div id="setSubBody">' + Skeleton.settings() + '</div>';
             } else if (cur === 'holidays') {
                 html += '<div id="setSubBody">' + Skeleton.cards(3) + '</div>';
+            } else if (cur === 'fields') {
+                html += '<div class="card"><div class="hd"><h3><span class="material-symbols-outlined mi">dynamic_form</span> Ticket Classification &amp; Custom Fields</h3><div class="spacer"></div>' +
+                    '<button type="button" class="btn sm" onclick="Views.Settings.addTicketField()"><span class="material-symbols-outlined mi">add</span> Add Field</button>' +
+                    '<button type="button" class="btn primary sm" onclick="Views.Settings.saveTicketFields()"><span class="material-symbols-outlined mi">save</span> Save Fields</button></div>' +
+                    '<div class="bd" id="setFieldsBox">' + Skeleton.table(4, 5) + '</div></div>';
             } else if (cur === 'sla') {
                 html += '<div class="grid g2 set-grid">' +
                     '<div class="card"><div class="hd"><h3><span class="material-symbols-outlined mi">timer</span> SLA Targets</h3></div><div class="bd">' +
@@ -2974,6 +3074,8 @@
                         field('survey_delay_hours', 'Survey delay (Hours)', 'number') +
                     '</div></div>' +
                 '</div>';
+            } else if (cur === 'integrations') {
+                html += '<div id="setIntegrationsBody">' + Skeleton.cards(4) + '</div>';
             } else if (cur === 'email') {
                 html += '<div class="grid g2 set-grid">' +
                     '<div class="card"><div class="hd"><h3><span class="material-symbols-outlined mi">mail</span> Outbound Email</h3></div><div class="bd">' +
@@ -3032,11 +3134,114 @@
 
             html += '</div>';
             view().innerHTML = html;
+            if (window.AnimFX) setTimeout(function () { AnimFX.run(view()); }, 40);
             if (cur === 'general') Views.Settings.loadBroadcastEditor();
             if (cur === 'health') Views.Settings.health();
             if (cur === 'org') Views.GeneralSettings.load(document.getElementById('setSubBody'));
             if (cur === 'holidays') Views.Holiday.load(document.getElementById('setSubBody'));
+            if (cur === 'fields') Views.Settings.loadTicketFields();
             if (cur === 'email') Views.Users.loadLogs(document.getElementById('setEmailLogsBox'));
+            if (cur === 'integrations') Views.Integrations.render('setIntegrationsBody');
+        },
+
+        ticketFields: [],
+        loadTicketFields: function () {
+            API.call('getTicketFormFields', {}).then(function (r) {
+                Views.Settings.ticketFields = (r && Array.isArray(r.fields)) ? r.fields.map(function (f) { return Object.assign({}, f); }) : [];
+                Views.Settings.paintTicketFields();
+            }).catch(function (e) {
+                var box = document.getElementById('setFieldsBox');
+                if (box) box.innerHTML = '<div class="alert err">' + U.esc(e.message) + '</div>';
+            });
+        },
+        paintTicketFields: function () {
+            var box = document.getElementById('setFieldsBox');
+            if (!box) return;
+            var list = Views.Settings.ticketFields || [];
+            if (!list.length) {
+                box.innerHTML = empty('No custom fields configured yet. Click "Add Field" to create one.', '<span class="material-symbols-outlined mi">dynamic_form</span>');
+                return;
+            }
+            box.innerHTML =
+                '<p class="tf-intro">Customize the dropdowns and inputs shown in the <b>Ticket Classification &amp; Environment</b> section of the Create Support Ticket modal. For Dropdown fields, separate options with commas.</p>' +
+                '<div class="tf-list">' + list.map(function (f, i) {
+                    var isBuiltin = !!f.locked;
+                    var optsStr = Array.isArray(f.options) ? f.options.join(', ') : (f.options || '');
+                    return '<div class="tf-row" data-tf-idx="' + i + '">' +
+                        '<div class="tf-row-top">' +
+                            '<div class="tf-order">' +
+                                '<button type="button" class="btn sm ghost" title="Move up" ' + (i === 0 ? 'disabled' : 'onclick="Views.Settings.moveTicketField(' + i + ',-1)"') + '><span class="material-symbols-outlined mi">arrow_upward</span></button>' +
+                                '<button type="button" class="btn sm ghost" title="Move down" ' + (i === list.length - 1 ? 'disabled' : 'onclick="Views.Settings.moveTicketField(' + i + ',1)"') + '><span class="material-symbols-outlined mi">arrow_downward</span></button>' +
+                            '</div>' +
+                            '<div class="tf-grid">' +
+                                '<div class="field"><label>Field Label</label><input type="text" value="' + U.esc(f.label || '') + '" onchange="Views.Settings.updateTicketField(' + i + ',\'label\',this.value)" placeholder="e.g., Module / System"></div>' +
+                                '<div class="field"><label>Field Type</label><select ' + (isBuiltin ? 'disabled' : '') + ' onchange="Views.Settings.updateTicketField(' + i + ',\'type\',this.value)">' +
+                                    (isBuiltin ? '<option value="' + U.esc(f.type) + '" selected>' + U.esc(f.type === 'department' ? 'Built-in Department Dropdown' : 'Built-in Priority Dropdown') + '</option>' :
+                                    ['select', 'text', 'number', 'date', 'checkbox'].map(function (tp) {
+                                        var lbl = { select: 'Dropdown', text: 'Text Input', number: 'Number', date: 'Date Picker', checkbox: 'Checkbox' }[tp];
+                                        return '<option value="' + tp + '"' + (f.type === tp ? ' selected' : '') + '>' + lbl + '</option>';
+                                    }).join('')) +
+                                '</select></div>' +
+                                '<div class="field"><label>Placeholder</label><input type="text" value="' + U.esc(f.placeholder || '') + '" onchange="Views.Settings.updateTicketField(' + i + ',\'placeholder\',this.value)" placeholder="Optional helper text"></div>' +
+                            '</div>' +
+                            '<div class="tf-row-acts">' +
+                                '<label class="tf-flag"><input type="checkbox"' + (f.required ? ' checked' : '') + ' onchange="Views.Settings.updateTicketField(' + i + ',\'required\',this.checked)"> Req</label>' +
+                                '<label class="tf-flag"><input type="checkbox"' + (f.enabled !== false ? ' checked' : '') + ' onchange="Views.Settings.updateTicketField(' + i + ',\'enabled\',this.checked)"> On</label>' +
+                                (isBuiltin
+                                    ? '<span class="pill p-hold" title="Core field">Core</span>'
+                                    : '<button type="button" class="btn sm ghost tf-del" title="Delete field" onclick="Views.Settings.removeTicketField(' + i + ')"><span class="material-symbols-outlined mi">delete</span></button>') +
+                            '</div>' +
+                        '</div>' +
+                        (f.type === 'select'
+                            ? '<div class="tf-opts field"><label>Dropdown Options (comma-separated)</label><input type="text" value="' + U.esc(optsStr) + '" onchange="Views.Settings.updateTicketField(' + i + ',\'options\',this.value)" placeholder="Option 1, Option 2, Option 3"></div>'
+                            : '') +
+                    '</div>';
+                }).join('') + '</div>';
+        },
+        updateTicketField: function (i, prop, val) {
+            var f = Views.Settings.ticketFields[i];
+            if (!f) return;
+            if (prop === 'options') {
+                f.options = String(val || '').split(',').map(function (s) { return s.trim(); }).filter(Boolean);
+            } else {
+                f[prop] = val;
+            }
+            if (prop === 'type') Views.Settings.paintTicketFields();
+        },
+        addTicketField: function () {
+            Views.Settings.ticketFields.push({
+                id: 'fld-' + Date.now(),
+                key: 'custom_' + (Views.Settings.ticketFields.length + 1),
+                label: 'New Field',
+                type: 'select',
+                placeholder: 'Select an option…',
+                options: ['Option A', 'Option B'],
+                required: false,
+                enabled: true,
+                locked: false
+            });
+            Views.Settings.paintTicketFields();
+        },
+        moveTicketField: function (i, dir) {
+            var arr = Views.Settings.ticketFields;
+            var j = i + dir;
+            if (j < 0 || j >= arr.length) return;
+            var tmp = arr[i]; arr[i] = arr[j]; arr[j] = tmp;
+            Views.Settings.paintTicketFields();
+        },
+        removeTicketField: function (i) {
+            Views.Settings.ticketFields.splice(i, 1);
+            Views.Settings.paintTicketFields();
+        },
+        saveTicketFields: function () {
+            UI.busy(true, 'Saving ticket fields…');
+            API.call('saveTicketFormFields', { fields: Views.Settings.ticketFields }).then(function (r) {
+                UI.busy(false);
+                var saved = (r && r.fields) || Views.Settings.ticketFields;
+                Views.Settings.ticketFields = saved;
+                if (S.boot) S.boot.ticketFormFields = saved;
+                UI.ok('Ticket classification fields saved!');
+            }).catch(function (e) { UI.busy(false); UI.err(e); });
         },
 
         loadBroadcastEditor: function () {
@@ -3685,19 +3890,9 @@
                 '</div>';
             }
 
-            /* Breadcrumbs (removed duplicate Ctrl K search bar) */
-            html += '<div class="sa-breadcrumb-bar">' +
-                '<div class="sa-breadcrumbs">' +
-                    '<span class="material-symbols-outlined" style="font-size:17px">home</span>' +
-                    '<span>›</span> <span>Admin Panel</span>' +
-                    '<span>›</span> <b>Company Database &amp; Multi-Tenant</b>' +
-                '</div>' +
-            '</div>';
-
-            /* Main Sub-Tabs */
+            /* Main Sub-Tabs (Super Admin: companies, cross-org users & global settings only) */
             html += '<div class="tm-subtabs" style="margin-bottom:14px">' +
                 '<button class="tm-subtab-btn ' + (cur === 'companies' ? 'active' : '') + '" onclick="Views.SuperAdmin.setTab(\'companies\')"><span class="material-symbols-outlined" style="font-size:16px;vertical-align:-2px">corporate_fare</span> Companies (' + s.total + ')</button>' +
-                '<button class="tm-subtab-btn ' + (cur === 'integrations' ? 'active' : '') + '" onclick="Views.SuperAdmin.setTab(\'integrations\')"><span class="material-symbols-outlined" style="font-size:16px;vertical-align:-2px;color:#2563eb">extension</span> Webhooks & Connectors</button>' +
                 '<button class="tm-subtab-btn ' + (cur === 'global_users' ? 'active' : '') + '" onclick="Views.SuperAdmin.setTab(\'global_users\')"><span class="material-symbols-outlined" style="font-size:16px;vertical-align:-2px">group</span> Users Management</button>' +
                 '<button class="tm-subtab-btn ' + (cur === 'health' ? 'active' : '') + '" onclick="Views.SuperAdmin.setTab(\'health\')"><span class="material-symbols-outlined" style="font-size:16px;vertical-align:-2px">monitor_heart</span> System & DB Health</button>' +
                 '<button class="tm-subtab-btn ' + (cur === 'backups' ? 'active' : '') + '" onclick="Views.SuperAdmin.setTab(\'backups\')"><span class="material-symbols-outlined" style="font-size:16px;vertical-align:-2px">database</span> Snapshots & Restore</button>' +
@@ -3743,8 +3938,6 @@
 
                 /* Data Grid Table */
                 html += '<div id="saGridList">' + Views.SuperAdmin.buildCompanyGridHtml() + '</div>';
-            } else if (cur === 'integrations') {
-                html += '<div id="superAdminBody">' + Skeleton.cards(4) + '</div>';
             } else if (cur === 'global_users') {
                 html += '<div id="superAdminBody">' + Skeleton.table(5, 5) + '</div>';
             } else if (cur === 'health') {
@@ -3756,6 +3949,7 @@
             }
 
             view().innerHTML = html;
+            if (window.AnimFX) setTimeout(function () { AnimFX.run(view()); }, 40);
 
             if (cur === 'companies') {
                 ['saQ', 'saBatch', 'saPlan', 'saStatus'].forEach(function (id) {
@@ -3767,8 +3961,6 @@
                     }
                 });
                 Views.SuperAdmin.paintBulkBar();
-            } else if (cur === 'integrations') {
-                Views.SuperAdmin.renderIntegrations();
             } else if (cur === 'global_users') {
                 Views.SuperAdmin.renderGlobalUsers();
             } else if (cur === 'health') {
@@ -3836,11 +4028,11 @@
                 '<thead><tr>' +
                     '<th style="width:40px"><input type="checkbox" onchange="Views.SuperAdmin.toggleSelectAll(this)" style="cursor:pointer"></th>' +
                     '<th>Company</th>' +
+                    '<th>Company Admin (Owner)</th>' +
                     '<th>Domain</th>' +
                     '<th>Batch</th>' +
                     '<th>Plan</th>' +
                     '<th>Users / Seats</th>' +
-                    '<th>Registered At</th>' +
                     '<th>Expiry</th>' +
                     '<th>Status</th>' +
                     '<th style="text-align:right">Actions</th>' +
@@ -3848,8 +4040,10 @@
 
             html += items.map(function (o) {
                 var isSel = !!Views.SuperAdmin.selected[o.id];
-                var dateStr = o.createdTs ? new Date(Number(o.createdTs)).toLocaleString() : '—';
                 var isActive = (o.status || 'Active').toLowerCase() === 'active';
+                var ownerName = o.ownerName || 'Unassigned';
+                var ownerEmail = o.ownerEmail || o.contactEmail || '';
+                var adminCnt = Number(o.adminCount || 0);
 
                 return '<tr style="' + (isSel ? 'background:#f0fdf4' : '') + '">' +
                     '<td><input type="checkbox" ' + (isSel ? 'checked' : '') + ' onclick="Views.SuperAdmin.toggleSelectOrg(\'' + o.id + '\', event)" style="cursor:pointer"></td>' +
@@ -3861,6 +4055,14 @@
                         '<div style="font-size:11px;color:#94a3b8" class="mono">' + U.esc(o.id) + '</div>' +
                     '</td>' +
                     '<td>' +
+                        '<div style="display:flex;align-items:center;gap:5px;font-size:12.5px;font-weight:600;color:#0f172a">' +
+                            '<span class="material-symbols-outlined" style="font-size:15px;color:#d97706" title="Protected Primary Company Admin">shield_person</span>' +
+                            '<span>' + U.esc(ownerName) + '</span>' +
+                        '</div>' +
+                        (ownerEmail ? '<div style="font-size:11px;color:#64748b">' + U.esc(ownerEmail) + '</div>' : '') +
+                        (adminCnt > 1 ? '<div style="font-size:10.5px;color:#2563eb;margin-top:1px">+' + (adminCnt - 1) + ' delegated admin' + (adminCnt - 1 > 1 ? 's' : '') + '</div>' : '') +
+                    '</td>' +
+                    '<td>' +
                         (o.customDomain || o.domain ?
                             '<a href="http://' + U.esc(o.customDomain || o.domain) + '" target="_blank" style="color:#0284c7;font-size:13px;text-decoration:none">' + U.esc(o.customDomain || o.domain) + '</a>' :
                             '<span style="color:#94a3b8">' + U.esc(o.slug || '—') + '</span>') +
@@ -3868,7 +4070,6 @@
                     '<td><span class="sa-batch-pill">' + U.esc(o.batch || 'MBAI36') + '</span></td>' +
                     '<td><span class="sa-plan-pill">' + U.esc(o.planTier || o.plan || 'Accelerator') + '</span></td>' +
                     '<td><b>' + (o.userCount || 0) + '</b> / ' + (o.maxUsers || 50) + '</td>' +
-                    '<td style="font-size:12.5px;color:#64748b">' + dateStr + '</td>' +
                     '<td style="font-size:12.5px;color:#64748b">' + (o.expiryDate || '—') + '</td>' +
                     '<td>' +
                         (isActive ?
@@ -3957,6 +4158,16 @@
                     '<div class="field"><label>Primary Contact Email</label><input type="email" id="saOrgEmail" value="' + U.esc(o ? (o.contactEmail || '') : '') + '" placeholder="admin@company.com"></div>' +
                     '<div class="field"><label>Expiry / Renewal Date</label><input type="date" id="saOrgExpiry" value="' + U.esc(o ? (o.expiryDate || '') : '') + '"></div>' +
                 '</div>' +
+                '<div style="background:#fffbeb;border:1px solid #fde68a;border-radius:10px;padding:12px 14px;margin:10px 0 12px">' +
+                    '<div style="display:flex;align-items:center;gap:6px;font-weight:700;font-size:13px;color:#92400e;margin-bottom:8px">' +
+                        '<span class="material-symbols-outlined" style="font-size:17px">shield_person</span> Primary Company Admin (Protected Owner)' +
+                    '</div>' +
+                    '<div style="font-size:12px;color:#78350f;margin-bottom:10px">Has full rights to set up company connections, integrations, settings &amp; delegate <b>Company Admin</b> rights to other members. <b>Cannot be removed or deleted by anyone.</b></div>' +
+                    '<div class="row2">' +
+                        '<div class="field" style="margin-bottom:0"><label>Company Admin Name</label><input type="text" id="saOwnerName" value="' + U.esc(o ? (o.ownerName || '') : '') + '" placeholder="e.g. Rajesh Kumar"></div>' +
+                        '<div class="field" style="margin-bottom:0"><label>Company Admin Email</label><input type="email" id="saOwnerEmail" value="' + U.esc(o ? (o.ownerEmail || o.contactEmail || '') : '') + '" placeholder="owner@company.com"></div>' +
+                    '</div>' +
+                '</div>' +
                 '<div class="field"><label>Status</label><select id="saOrgStatus">' +
                     '<option value="Active" ' + (!o || o.status === 'Active' ? 'selected' : '') + '>Active</option>' +
                     '<option value="Suspended" ' + (o && o.status === 'Suspended' ? 'selected' : '') + '>Suspended</option>' +
@@ -3977,6 +4188,8 @@
                                 customDomain: document.getElementById('saOrgDomain').value,
                                 salesPerson: document.getElementById('saOrgSales').value,
                                 contactEmail: document.getElementById('saOrgEmail').value,
+                                ownerName: document.getElementById('saOwnerName').value,
+                                ownerEmail: document.getElementById('saOwnerEmail').value,
                                 expiryDate: document.getElementById('saOrgExpiry').value,
                                 status: document.getElementById('saOrgStatus').value
                             };
@@ -4002,10 +4215,17 @@
                     body: '<div class="bd tight" style="padding:0;overflow-x:auto"><table class="data">' +
                         '<thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Status</th><th>Created</th></tr></thead><tbody>' +
                         (users.length ? users.map(function (u) {
+                            var isOwner = u.role === 'company_admin' || !!u.isProtected;
+                            var isDelegatedAdmin = u.role === 'org_admin';
+                            var roleBadge = isOwner
+                                ? '<span class="pill" style="background:#fef3c7;color:#92400e;border:1px solid #fde68a;font-weight:700;display:inline-flex;align-items:center;gap:3px"><span class="material-symbols-outlined" style="font-size:12px">shield_person</span> Company Admin (Protected)</span>'
+                                : (isDelegatedAdmin
+                                    ? '<span class="pill" style="background:#eff6ff;color:#1d4ed8;border:1px solid #bfdbfe;font-weight:700">Company Admin (Delegate)</span>'
+                                    : '<span class="pill">' + U.esc(u.role) + '</span>');
                             return '<tr>' +
                                 '<td><b>' + U.esc(u.name) + '</b></td>' +
                                 '<td>' + U.esc(u.email) + '</td>' +
-                                '<td><span class="pill">' + U.esc(u.role) + '</span></td>' +
+                                '<td>' + roleBadge + '</td>' +
                                 '<td><span class="pill ' + (u.status === 'Active' ? 'p-resolved' : 'p-open') + '">' + U.esc(u.status || 'Active') + '</span></td>' +
                                 '<td style="font-size:12px;color:#64748b">' + (u.created_at ? new Date(u.created_at).toLocaleDateString() : '—') + '</td>' +
                             '</tr>';
@@ -4237,17 +4457,25 @@
             API.call('saveGlobalConfig', cfg).then(function () {
                 UI.ok('Global platform policies updated successfully!');
             }).catch(UI.err);
-        },
+        }
+    };
 
-        /* =================  PHASE 3: 3RD-PARTY CONNECTORS & WEBHOOKS HUB ================= */
-        renderIntegrations: function () {
-            var body = document.getElementById('superAdminBody');
+    /* =================  CLIENT COMPANY INTEGRATIONS & WEBHOOKS HUB (ADMIN SETTINGS) ================= */
+    Views.Integrations = {
+        targetId: 'setIntegrationsBody',
+
+        render: function (containerId) {
+            if (containerId) Views.Integrations.targetId = containerId;
+            var body = document.getElementById(Views.Integrations.targetId);
             if (!body) return;
             body.innerHTML = Skeleton.cards(4);
 
+            var orgId = activeOrgId();
+            var inboundEndpoint = window.location.origin + '/api/inbound/webhook/' + encodeURIComponent(orgId);
+
             Promise.all([
-                API.call('listConnectors', {}),
-                API.call('listWebhookLogs', { limit: 25 })
+                API.call('listConnectors', { organizationId: orgId }),
+                API.call('listWebhookLogs', { limit: 25, organizationId: orgId })
             ]).then(function (results) {
                 var connectors = (results[0] && results[0].items) || [];
                 var logs = (results[1] && results[1].items) || [];
@@ -4256,16 +4484,21 @@
                 connectors.forEach(function (c) { connMap[c.provider] = c; });
 
                 var html = '<div style="margin-bottom:20px">' +
+                    '<div class="alert info" style="margin-bottom:14px;display:flex;align-items:center;gap:8px">' +
+                        '<span class="material-symbols-outlined" style="font-size:19px">verified_user</span>' +
+                        '<span>These connections and webhooks are isolated strictly to company workspace <b class="mono">' + U.esc(orgId) + '</b>. Only your Company Admin and delegated admins can configure them.</span>' +
+                    '</div>' +
+
                     '<div class="inbound-box">' +
                         '<div style="display:flex;align-items:center;gap:10px;margin-bottom:6px">' +
                             '<span class="material-symbols-outlined" style="font-size:24px;color:#38bdf8">input</span>' +
                             '<h3 style="margin:0;color:#fff;font-size:17px"><span class="material-symbols-outlined mi">inbox</span> Inbound Universal Webhook API Endpoint</h3>' +
                         '</div>' +
-                        '<p style="margin:0;color:#cbd5e1;font-size:13px">Post JSON payloads from Zapier, Make, n8n, WhatsApp bot, or custom apps to automatically spawn tickets in HelpDesk.</p>' +
+                        '<p style="margin:0;color:#cbd5e1;font-size:13px">Post JSON payloads from Zapier, Make, n8n, WhatsApp bot, or custom apps to automatically create tickets inside this company workspace.</p>' +
                         '<div class="inbound-copy-row">' +
-                            '<input type="text" id="inboundUrl" value="' + window.location.origin + '/api/inbound/webhook" readonly>' +
+                            '<input type="text" id="inboundUrl" value="' + U.esc(inboundEndpoint) + '" readonly>' +
                             '<button class="btn sm" style="background:#0284c7;color:#fff;border:none" onclick="navigator.clipboard.writeText(document.getElementById(\'inboundUrl\').value);UI.ok(\'Webhook URL copied to clipboard!\')"><span class="material-symbols-outlined mi">assignment</span> Copy URL</button>' +
-                            '<button class="btn sm ghost" style="color:#e2e8f0;border-color:rgba(255,255,255,0.2)" onclick="Views.SuperAdmin.viewInboundExample()">View Sample JSON</button>' +
+                            '<button class="btn sm ghost" style="color:#e2e8f0;border-color:rgba(255,255,255,0.2)" onclick="Views.Integrations.viewInboundExample()">View Sample JSON</button>' +
                         '</div>' +
                     '</div>' +
 
@@ -4274,21 +4507,16 @@
                     '</h3>' +
 
                     '<div class="int-grid">' +
-                        /*  Slack Card */
-                        Views.SuperAdmin.buildConnectorCard('slack', connMap['slack'] || { provider: 'slack', name: 'Slack Alerts', isEnabled: 0 }, 'int-icon-slack', 'chat', 'Slack Support Alerts', 'Send automated rich-card notifications into dedicated Slack channels on ticket escalation or creation.') +
-                        /*  WhatsApp Card */
-                        Views.SuperAdmin.buildConnectorCard('whatsapp', connMap['whatsapp'] || { provider: 'whatsapp', name: 'WhatsApp Business', isEnabled: 0 }, 'int-icon-whatsapp', 'sms', 'WhatsApp Business API', 'Dispatch WhatsApp message updates and ticket resolutions directly to customer mobile numbers.') +
-                        /*  SMTP Card */
-                        Views.SuperAdmin.buildConnectorCard('smtp', connMap['smtp'] || { provider: 'smtp', name: 'Custom SMTP Gateway', isEnabled: 0 }, 'int-icon-smtp', 'mail', 'Custom SMTP Email Gateway', 'Deliver high-deliverability support emails and CSAT surveys using your own company SendGrid/SMTP credentials.') +
-                        /*  Webhook Card */
-                        Views.SuperAdmin.buildConnectorCard('webhook', connMap['webhook'] || { provider: 'webhook', name: 'Outgoing Webhook', isEnabled: 0 }, 'int-icon-webhook', 'webhook', 'Custom Outgoing Webhook', 'Stream real-time ticket state change events securely signed with HMAC secret to your ERP / CRM.') +
+                        Views.Integrations.buildConnectorCard('slack', connMap['slack'] || { provider: 'slack', name: 'Slack Alerts', isEnabled: 0 }, 'int-icon-slack', 'chat', 'Slack Support Alerts', 'Send automated rich-card notifications into dedicated Slack channels on ticket escalation or creation.') +
+                        Views.Integrations.buildConnectorCard('whatsapp', connMap['whatsapp'] || { provider: 'whatsapp', name: 'WhatsApp Business', isEnabled: 0 }, 'int-icon-whatsapp', 'sms', 'WhatsApp Business API', 'Dispatch WhatsApp message updates and ticket resolutions directly to customer mobile numbers.') +
+                        Views.Integrations.buildConnectorCard('smtp', connMap['smtp'] || { provider: 'smtp', name: 'Custom SMTP Gateway', isEnabled: 0 }, 'int-icon-smtp', 'mail', 'Custom SMTP Email Gateway', 'Deliver high-deliverability support emails and CSAT surveys using your own company SendGrid/SMTP credentials.') +
+                        Views.Integrations.buildConnectorCard('webhook', connMap['webhook'] || { provider: 'webhook', name: 'Outgoing Webhook', isEnabled: 0 }, 'int-icon-webhook', 'webhook', 'Custom Outgoing Webhook', 'Stream real-time ticket state change events securely signed with HMAC secret to your ERP / CRM.') +
                     '</div>' +
 
-                    /* Webhook Dispatch Activity Logs */
                     '<div class="card" style="background:#fff;border-radius:12px;border:1px solid #f1f5f9;margin-top:20px;overflow:hidden">' +
                         '<div class="hd" style="padding:16px 20px;border-bottom:1px solid #f1f5f9;display:flex;align-items:center;justify-content:space-between">' +
-                            '<h3><span class="material-symbols-outlined mi">history_edu</span> Live Dispatch & Webhook Delivery Logs</h3>' +
-                            '<button class="btn sm" onclick="Views.SuperAdmin.renderIntegrations()"><span class="material-symbols-outlined" style="font-size:16px">refresh</span> Refresh Logs</button>' +
+                            '<h3><span class="material-symbols-outlined mi">history_edu</span> Live Dispatch &amp; Webhook Delivery Logs</h3>' +
+                            '<button class="btn sm" onclick="Views.Integrations.render()"><span class="material-symbols-outlined" style="font-size:16px">refresh</span> Refresh Logs</button>' +
                         '</div>' +
                         '<div class="bd tight" style="padding:0;overflow-x:auto">' +
                             '<table class="data">' +
@@ -4315,11 +4543,11 @@
                                         '</td>' +
                                         '<td style="font-size:12px;color:#64748b">' + (l.durationMs || 45) + ' ms</td>' +
                                         '<td style="text-align:right">' +
-                                            '<button class="btn sm ghost" onclick="Views.SuperAdmin.inspectLog(\'' + l.id + '\', ' + JSON.stringify(l.payloadJson || '{}').replace(/"/g, '&quot;') + ', ' + JSON.stringify(l.responseBody || '').replace(/"/g, '&quot;') + ')">Payload</button> ' +
-                                            '<button class="btn sm" onclick="Views.SuperAdmin.retryLog(\'' + l.id + '\')"><span class="material-symbols-outlined" style="font-size:14px">replay</span> Retry</button>' +
+                                            '<button class="btn sm ghost" onclick="Views.Integrations.inspectLog(\'' + l.id + '\', ' + JSON.stringify(l.payloadJson || '{}').replace(/"/g, '&quot;') + ', ' + JSON.stringify(l.responseBody || '').replace(/"/g, '&quot;') + ')">Payload</button> ' +
+                                            '<button class="btn sm" onclick="Views.Integrations.retryLog(\'' + l.id + '\')"><span class="material-symbols-outlined" style="font-size:14px">replay</span> Retry</button>' +
                                         '</td>' +
                                     '</tr>';
-                                }).join('') : '<tr><td colspan="7" style="text-align:center;padding:24px;color:#94a3b8">No webhook delivery logs recorded yet.</td></tr>') +
+                                }).join('') : '<tr><td colspan="7" style="text-align:center;padding:24px;color:#94a3b8">No webhook delivery logs recorded yet for this company.</td></tr>') +
                             '</tbody></table>' +
                         '</div>' +
                     '</div>' +
@@ -4327,8 +4555,8 @@
 
                 body.innerHTML = html;
             }).catch(function (e) {
-                var body = document.getElementById('superAdminBody');
-                if (body) body.innerHTML = '<div class="alert err">' + U.esc(e.message) + '</div>';
+                var bodyEl = document.getElementById(Views.Integrations.targetId);
+                if (bodyEl) bodyEl.innerHTML = '<div class="alert err">' + U.esc(e.message) + '</div>';
             });
         },
 
@@ -4341,7 +4569,7 @@
             if (provider === 'slack') {
                 meta = 'Channel: <b>' + U.esc(cfg.channel || '#support-alerts') + '</b>';
             } else if (provider === 'whatsapp') {
-                meta = 'API: <b>Cloud API v19.0</b> · Phone ID: <b>' + U.esc(cfg.phoneNumberId || 'Configured') + '</b>';
+                meta = 'API: <b>Cloud API v19.0</b> · Phone ID: <b>' + U.esc(cfg.phoneNumberId || 'Not configured') + '</b>';
             } else if (provider === 'smtp') {
                 meta = 'Host: <b>' + U.esc(cfg.host || 'smtp.sendgrid.net') + '</b> · Port: <b>' + (cfg.port || 587) + '</b>';
             } else {
@@ -4363,11 +4591,11 @@
                 '</div>' +
                 '<div class="int-ft">' +
                     '<div style="display:flex;gap:6px">' +
-                        '<button class="btn sm" onclick="Views.SuperAdmin.configureConnectorModal(\'' + provider + '\', ' + JSON.stringify(conn).replace(/"/g, '&quot;') + ')"><span class="material-symbols-outlined mi">settings</span> Configure</button>' +
-                        '<button class="btn sm ghost" onclick="Views.SuperAdmin.testConnectorPing(\'' + provider + '\', ' + JSON.stringify(conn).replace(/"/g, '&quot;') + ')" title="Send Test Payload"><span class="material-symbols-outlined mi">bolt</span> Test Ping</button>' +
+                        '<button class="btn sm" onclick="Views.Integrations.configureConnectorModal(\'' + provider + '\', ' + JSON.stringify(conn).replace(/"/g, '&quot;') + ')"><span class="material-symbols-outlined mi">settings</span> Configure</button>' +
+                        '<button class="btn sm ghost" onclick="Views.Integrations.testConnectorPing(\'' + provider + '\', ' + JSON.stringify(conn).replace(/"/g, '&quot;') + ')" title="Send Test Payload"><span class="material-symbols-outlined mi">bolt</span> Test Ping</button>' +
                     '</div>' +
                     '<label class="toggle-switch" title="' + (isEnabled ? 'Disable' : 'Enable') + '">' +
-                        '<input type="checkbox" ' + (isEnabled ? 'checked' : '') + ' onchange="Views.SuperAdmin.toggleConnectorStatus(\'' + conn.id + '\', this.checked)">' +
+                        '<input type="checkbox" ' + (isEnabled ? 'checked' : '') + ' ' + (!conn.id ? 'disabled' : '') + ' onchange="Views.Integrations.toggleConnectorStatus(\'' + (conn.id || '') + '\', this.checked)">' +
                         '<span class="slider"></span>' +
                     '</label>' +
                 '</div>' +
@@ -4404,7 +4632,7 @@
                     '</div>' +
                     '<div class="row2">' +
                         '<div class="field"><label>Sender From Name</label><input type="text" id="cfgSmtpFromName" value="' + U.esc(cfg.fromName || 'Enterprise Support') + '"></div>' +
-                        '<div class="field"><label>Sender Email Address</label><input type="email" id="cfgSmtpFromEmail" value="' + U.esc(cfg.fromEmail || 'support@enterprisecorp.com') + '"></div>' +
+                        '<div class="field"><label>Sender Email Address</label><input type="email" id="cfgSmtpFromEmail" value="' + U.esc(cfg.fromEmail || 'support@company.com') + '"></div>' +
                     '</div>';
             } else {
                 bodyHtml = '<div class="field"><label>Target Outgoing Webhook URL *</label><input type="text" id="cfgWhUrl" value="' + U.esc(cfg.targetUrl || '') + '" placeholder="https://api.yourdomain.com/webhook" required></div>' +
@@ -4446,6 +4674,7 @@
 
                             API.call('saveConnector', {
                                 id: conn.id,
+                                organizationId: activeOrgId(),
                                 provider: provider,
                                 name: conn.name || (provider.toUpperCase() + ' Integration'),
                                 config: newCfg,
@@ -4454,7 +4683,7 @@
                             }).then(function () {
                                 UI.closeModal();
                                 UI.ok('Connector configuration updated!');
-                                Views.SuperAdmin.renderIntegrations();
+                                Views.Integrations.render();
                             }).catch(UI.err);
                         }
                     }
@@ -4467,7 +4696,7 @@
             try { cfg = JSON.parse(conn.configJson || '{}'); } catch (e) {}
 
             UI.busy(true, 'Dispatching test payload to ' + provider.toUpperCase() + '...');
-            API.call('testConnector', { id: conn.id, provider: provider, config: cfg }).then(function (r) {
+            API.call('testConnector', { id: conn.id, organizationId: activeOrgId(), provider: provider, config: cfg }).then(function (r) {
                 UI.busy(false);
                 UI.modal({
                     title: '<span class="material-symbols-outlined mi">bolt</span> Test Ping Result — ' + provider.toUpperCase(),
@@ -4477,7 +4706,7 @@
                         '<div class="field" style="margin-top:10px"><label>Raw Server Response</label><pre style="background:#0f172a;color:#38bdf8;padding:12px;border-radius:8px;font-size:12px;overflow:auto">' + U.esc(r.response) + '</pre></div>',
                     footer: [{ label: 'Close', cls: 'btn primary', fn: UI.closeModal }]
                 });
-                Views.SuperAdmin.renderIntegrations();
+                Views.Integrations.render();
             }).catch(function (e) {
                 UI.busy(false);
                 UI.err(e);
@@ -4485,9 +4714,10 @@
         },
 
         toggleConnectorStatus: function (id, isEnabled) {
+            if (!id) return UI.err('Configure this connector first before enabling it.');
             API.call('toggleConnector', { id: id, isEnabled: isEnabled }).then(function () {
                 UI.ok('Connector ' + (isEnabled ? 'enabled' : 'disabled'));
-                Views.SuperAdmin.renderIntegrations();
+                Views.Integrations.render();
             }).catch(UI.err);
         },
 
@@ -4496,7 +4726,7 @@
             API.call('retryWebhookLog', { id: logId }).then(function () {
                 UI.busy(false);
                 UI.ok('Webhook retried successfully with new response log!');
-                Views.SuperAdmin.renderIntegrations();
+                Views.Integrations.render();
             }).catch(function (e) {
                 UI.busy(false);
                 UI.err(e);
@@ -4505,7 +4735,7 @@
 
         inspectLog: function (logId, payload, response) {
             UI.modal({
-                title: '<span class="material-symbols-outlined mi">search</span> Webhook Payload & Response Inspector (' + logId + ')',
+                title: '<span class="material-symbols-outlined mi">search</span> Webhook Payload &amp; Response Inspector (' + logId + ')',
                 wide: true,
                 body: '<div class="field"><label>Dispatched Request JSON</label><pre style="background:#0f172a;color:#a7f3d0;padding:12px;border-radius:8px;font-size:12px;max-height:180px;overflow:auto">' + U.esc(typeof payload === 'object' ? JSON.stringify(payload, null, 2) : payload) + '</pre></div>' +
                     '<div class="field"><label>Endpoint Response Body</label><pre style="background:#0f172a;color:#38bdf8;padding:12px;border-radius:8px;font-size:12px;max-height:180px;overflow:auto">' + U.esc(typeof response === 'object' ? JSON.stringify(response, null, 2) : response) + '</pre></div>',
@@ -4514,6 +4744,8 @@
         },
 
         viewInboundExample: function () {
+            var orgId = activeOrgId();
+            var url = window.location.origin + '/api/inbound/webhook/' + encodeURIComponent(orgId);
             var sample = {
                 subject: "Server memory alert from Datadog",
                 description: "Memory threshold reached 92% on prod-api-01",
@@ -4523,11 +4755,11 @@
                 department: "Infrastructure"
             };
             UI.modal({
-                title: '<span class="material-symbols-outlined mi">inbox</span> Inbound Webhook cURL & JSON Example',
+                title: '<span class="material-symbols-outlined mi">inbox</span> Inbound Webhook cURL &amp; JSON Example',
                 wide: true,
-                body: '<div style="font-size:13px;color:#334155;margin-bottom:8px">Send a POST request to <code>' + window.location.origin + '/api/inbound/webhook</code> with JSON body:</div>' +
+                body: '<div style="font-size:13px;color:#334155;margin-bottom:8px">Send a POST request to <code>' + U.esc(url) + '</code> with JSON body:</div>' +
                     '<pre style="background:#0f172a;color:#38bdf8;padding:14px;border-radius:8px;font-size:12px;overflow:auto">' +
-                    'curl -X POST ' + window.location.origin + '/api/inbound/webhook \\\n' +
+                    'curl -X POST ' + U.esc(url) + ' \\\n' +
                     '  -H "Content-Type: application/json" \\\n' +
                     '  -d \'' + JSON.stringify(sample, null, 2) + '\'\n' +
                     '</pre>',
@@ -4544,7 +4776,7 @@
 
         render: function () {
             setPage('Support Resolver Performance', 'Monthly & yearly resolution metrics, TAT benchmarks, and workload distribution');
-            var h = '<div class="filters" style="display:flex;gap:10px;align-items:center;background:#fff;padding:12px 18px;border-radius:10px;border:1px solid #e2e8f0;margin-bottom:20px;box-shadow:0 1px 3px rgba(0,0,0,0.03);">' +
+            var h = '<div class="filters" style="display:flex;gap:10px;align-items:center;background:#fff;padding:12px 18px;border-radius:14px;border:1px solid #e2e8f0;margin-bottom:16px;box-shadow:0 1px 3px rgba(0,0,0,0.03);">' +
                 '<div style="font-weight:700;color:#1e293b;display:flex;align-items:center;gap:6px;"><span class="material-symbols-outlined" style="color:#0284c7">analytics</span> Performance Filters:</div>' +
                 '<select id="resYearSelect" class="cbox-select" style="min-width:130px;" onchange="Views.ResolverReports.onYearChange(this.value)">' +
                 '<option value="2026"' + (Views.ResolverReports.year == 2026 ? ' selected' : '') + '>Year 2026</option>' +
@@ -4622,31 +4854,31 @@
             var html = '';
 
             // Metric summary cards
-            html += '<div class="grid g4" style="margin-bottom:20px;">' +
-                '<div class="card" style="border-left:4px solid #10b981;padding:16px;">' +
+            html += '<div class="grid g4" style="margin-bottom:16px;">' +
+                '<div class="card analytics-pop" style="border-left:4px solid #10b981;padding:16px;">' +
                 '<div style="font-size:12px;font-weight:700;color:#64748b;text-transform:uppercase;">Resolved Tickets</div>' +
-                '<div style="font-size:28px;font-weight:800;color:#10b981;margin-top:4px;">' + totalResolved + '</div>' +
+                '<div class="anim-num" style="font-size:28px;font-weight:800;color:#10b981;margin-top:4px;">' + totalResolved + '</div>' +
                 '<div style="font-size:12px;color:#94a3b8;margin-top:2px;">' + overallRate + '% Resolution Rate</div>' +
                 '</div>' +
-                '<div class="card" style="border-left:4px solid #f59e0b;padding:16px;">' +
+                '<div class="card analytics-pop" style="border-left:4px solid #f59e0b;padding:16px;">' +
                 '<div style="font-size:12px;font-weight:700;color:#64748b;text-transform:uppercase;">Unresolved / Open</div>' +
-                '<div style="font-size:28px;font-weight:800;color:#f59e0b;margin-top:4px;">' + totalUnresolved + '</div>' +
+                '<div class="anim-num" style="font-size:28px;font-weight:800;color:#f59e0b;margin-top:4px;">' + totalUnresolved + '</div>' +
                 '<div style="font-size:12px;color:#94a3b8;margin-top:2px;">Action required</div>' +
                 '</div>' +
-                '<div class="card" style="border-left:4px solid #0ea5e9;padding:16px;">' +
+                '<div class="card analytics-pop" style="border-left:4px solid #0ea5e9;padding:16px;">' +
                 '<div style="font-size:12px;font-weight:700;color:#64748b;text-transform:uppercase;">Avg Turnaround (TAT)</div>' +
-                '<div style="font-size:28px;font-weight:800;color:#0ea5e9;margin-top:4px;">' + globalAvgTat + ' <span style="font-size:16px;font-weight:500;">hrs</span></div>' +
+                '<div style="font-size:28px;font-weight:800;color:#0ea5e9;margin-top:4px;"><span class="anim-num">' + globalAvgTat + '</span> <span style="font-size:16px;font-weight:500;">hrs</span></div>' +
                 '<div style="font-size:12px;color:#94a3b8;margin-top:2px;">Target < 8.0 hrs</div>' +
                 '</div>' +
-                '<div class="card" style="border-left:4px solid #8b5cf6;padding:16px;">' +
+                '<div class="card analytics-pop" style="border-left:4px solid #8b5cf6;padding:16px;">' +
                 '<div style="font-size:12px;font-weight:700;color:#64748b;text-transform:uppercase;">Active Resolvers</div>' +
-                '<div style="font-size:28px;font-weight:800;color:#8b5cf6;margin-top:4px;">' + resolvers.length + '</div>' +
+                '<div class="anim-num" style="font-size:28px;font-weight:800;color:#8b5cf6;margin-top:4px;">' + resolvers.length + '</div>' +
                 '<div style="font-size:12px;color:#94a3b8;margin-top:2px;">Support Team Coverage</div>' +
                 '</div>' +
                 '</div>';
 
             // Support Person Table
-            html += '<div class="card" style="margin-bottom:24px;">' +
+            html += '<div class="card" style="margin-bottom:16px;">' +
                 '<div class="hd" style="display:flex;justify-content:space-between;align-items:center;">' +
                 '<div><h3 style="margin:0;font-size:16px;font-weight:700;">Executive-wise Resolution Matrix</h3><div class="sub" style="font-size:12px;color:#64748b;">Individual resolution volume, TAT, and current pending load</div></div>' +
                 '<span class="badge" style="background:#e0f2fe;color:#0369a1;font-weight:700;">Year ' + Views.ResolverReports.year + '</span>' +
@@ -4687,9 +4919,9 @@
                         '<td style="text-align:center;min-width:140px;">' +
                         '<div style="display:flex;align-items:center;gap:6px;justify-content:center;">' +
                         '<div style="flex:1;height:6px;background:#e2e8f0;border-radius:3px;overflow:hidden;max-width:80px;">' +
-                        '<div style="height:100%;background:#111111;border-radius:3px;width:' + rate + '%;"></div>' +
+                        '<div class="anim-bar-fill" data-anim-w="' + rate + '%" style="height:100%;background:#111111;border-radius:3px;width:0%;"></div>' +
                         '</div>' +
-                        '<span style="font-size:12px;font-weight:700;color:#334155;">' + rate + '%</span>' +
+                        '<span class="anim-num" style="font-size:12px;font-weight:700;color:#334155;">' + rate + '%</span>' +
                         '</div>' +
                         '</td>' +
                         '<td style="text-align:center;font-weight:700;color:' + (tat > 8 ? '#ef4444' : '#0284c7') + ';">' + (tat > 0 ? tat + ' hrs' : '—') + '</td>' +
@@ -4703,7 +4935,7 @@
             html += '</tbody></table></div></div>';
 
             // 2 Column Grid for Monthly Breakdown & Sheet Types
-            html += '<div class="grid g2" style="margin-bottom:20px;">' +
+            html += '<div class="grid g2" style="margin-bottom:16px;">' +
                 '<div class="card">' +
                 '<div class="hd"><h3>Monthly Resolutions Trend</h3><span class="sub">Tickets closed per calendar month</span></div>' +
                 '<div class="bd">' +
@@ -4719,6 +4951,7 @@
                 '</div>';
 
             body.innerHTML = html;
+            if (window.AnimFX) setTimeout(function () { AnimFX.run(body); }, 40);
         },
 
         renderMonthlyGrid: function (monthly) {
@@ -4734,9 +4967,9 @@
                 var count = mData ? mData.count : 0;
                 var avgTat = mData && mData.monthlyAvgTat ? Math.round(mData.monthlyAvgTat * 10) / 10 : null;
 
-                html += '<div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:10px;text-align:center;">' +
+                html += '<div class="res-month-card" style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:10px;text-align:center;">' +
                     '<div style="font-size:12px;font-weight:700;color:#64748b;">' + months[i - 1] + '</div>' +
-                    '<div style="font-size:20px;font-weight:800;color:' + (count > 0 ? '#0284c7' : '#94a3b8') + ';margin-top:2px;">' + count + '</div>' +
+                    '<div class="anim-num" style="font-size:20px;font-weight:800;color:' + (count > 0 ? '#0284c7' : '#94a3b8') + ';margin-top:2px;">' + count + '</div>' +
                     '<div style="font-size:11px;color:#94a3b8;">' + (avgTat ? avgTat + 'h avg TAT' : '—') + '</div>' +
                     '</div>';
             }
@@ -4952,6 +5185,7 @@
                     '</div>' +
                 '</div>';
                 view().innerHTML = html;
+            if (window.AnimFX) setTimeout(function () { AnimFX.run(view()); }, 40);
             }).catch(function (e) {
                 view().innerHTML = '<div class="alert err">' + U.esc(e.message) + '</div>';
             });
@@ -5018,6 +5252,7 @@
                 '</div>' +
             '</div>';
             view().innerHTML = html;
+            if (window.AnimFX) setTimeout(function () { AnimFX.run(view()); }, 40);
         },
 
         renderEscalations: function () {
@@ -5069,6 +5304,7 @@
                     '</div></div>' +
                 '</div>';
                 view().innerHTML = html;
+            if (window.AnimFX) setTimeout(function () { AnimFX.run(view()); }, 40);
             }).catch(function (e) {
                 view().innerHTML = '<div class="alert err">' + U.esc(e.message) + '</div>';
             });
@@ -5124,6 +5360,7 @@
                     '</div></div>' +
                 '</div>';
                 view().innerHTML = html;
+            if (window.AnimFX) setTimeout(function () { AnimFX.run(view()); }, 40);
             }).catch(function (e) {
                 view().innerHTML = '<div class="alert err">' + U.esc(e.message) + '</div>';
             });

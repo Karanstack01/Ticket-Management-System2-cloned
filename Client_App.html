@@ -232,7 +232,11 @@
             notifications: function () { Views.Notifications.render('feed'); }
         },
         start: function () {
-            window.addEventListener('hashchange', function () { Router.parse(); });
+            window.addEventListener('hashchange', function () {
+                var mainEl = document.querySelector('.main');
+                if (mainEl) mainEl.scrollTop = 0;
+                Router.parse();
+            });
             Router.parse();
         },
         parse: function () {

@@ -66,6 +66,39 @@ if (MOCK_MODE) {
     try {
       await pool.execute(`ALTER TABLE users ADD COLUMN permissionsJson TEXT NULL`);
     } catch (e) { }
+    try {
+      await pool.execute(`ALTER TABLE users ADD COLUMN isProtected TINYINT(1) DEFAULT 0`);
+    } catch (e) { }
+    try {
+      await pool.execute(`ALTER TABLE users ADD COLUMN assignedAdminBy VARCHAR(50) NULL`);
+    } catch (e) { }
+    try {
+      await pool.execute(`ALTER TABLE organizations ADD COLUMN ownerUserId VARCHAR(50) NULL`);
+    } catch (e) { }
+    try {
+      await pool.execute(`ALTER TABLE organizations ADD COLUMN slug VARCHAR(100) NULL`);
+    } catch (e) { }
+    try {
+      await pool.execute(`ALTER TABLE organizations ADD COLUMN batch VARCHAR(50) DEFAULT 'Core'`);
+    } catch (e) { }
+    try {
+      await pool.execute(`ALTER TABLE organizations ADD COLUMN planTier VARCHAR(50) DEFAULT 'Enterprise'`);
+    } catch (e) { }
+    try {
+      await pool.execute(`ALTER TABLE organizations ADD COLUMN maxUsers INT DEFAULT 50`);
+    } catch (e) { }
+    try {
+      await pool.execute(`ALTER TABLE organizations ADD COLUMN customDomain VARCHAR(150) NULL`);
+    } catch (e) { }
+    try {
+      await pool.execute(`ALTER TABLE organizations ADD COLUMN expiryDate VARCHAR(32) NULL`);
+    } catch (e) { }
+    try {
+      await pool.execute(`ALTER TABLE organizations ADD COLUMN salesPerson VARCHAR(100) NULL`);
+    } catch (e) { }
+    try {
+      await pool.execute(`ALTER TABLE organizations ADD COLUMN contactEmail VARCHAR(150) NULL`);
+    } catch (e) { }
 
     try {
       await pool.execute(`
@@ -134,16 +167,38 @@ if (MOCK_MODE) {
 }
 
 function getDefaultPermissionsForRole(role) {
-  if (role === 'admin' || role === 'super_admin' || role === 'org_admin') {
+  const r = String(role || '').toLowerCase();
+  if (r === 'admin' || r === 'super_admin') {
     return {
       canDeleteTicket: true, canMerge: true, canViewReports: true,
       canManageUsers: true, canManageSettings: true, canBulkAction: true,
       'analytics.read': true, 'ticket.read': true, 'ticket.create': true,
       'analytics.advanced': true, 'report.generate': true, 'savedreply.manage': true,
       'template.manage': true, 'user.read': true, 'department.manage': true,
-      'rule.manage': true, 'audit.read': true, 'settings.manage': true
+      'rule.manage': true, 'audit.read': true, 'settings.manage': true,
+      'integrations.manage': true, 'admin.assign': true
     };
-  } else if (role === 'manager' || role === 'support_manager') {
+  } else if (r === 'company_admin') {
+    return {
+      canDeleteTicket: true, canMerge: true, canViewReports: true,
+      canManageUsers: true, canManageSettings: true, canBulkAction: true,
+      'analytics.read': true, 'ticket.read': true, 'ticket.create': true,
+      'analytics.advanced': true, 'report.generate': true, 'savedreply.manage': true,
+      'template.manage': true, 'user.read': true, 'department.manage': true,
+      'rule.manage': true, 'audit.read': true, 'settings.manage': true,
+      'integrations.manage': true, 'admin.assign': true
+    };
+  } else if (r === 'org_admin') {
+    return {
+      canDeleteTicket: true, canMerge: true, canViewReports: true,
+      canManageUsers: true, canManageSettings: true, canBulkAction: true,
+      'analytics.read': true, 'ticket.read': true, 'ticket.create': true,
+      'analytics.advanced': true, 'report.generate': true, 'savedreply.manage': true,
+      'template.manage': true, 'user.read': true, 'department.manage': true,
+      'rule.manage': true, 'audit.read': true, 'settings.manage': true,
+      'integrations.manage': true, 'admin.assign': false
+    };
+  } else if (r === 'manager' || r === 'support_manager') {
     return {
       canDeleteTicket: false, canMerge: true, canViewReports: true,
       canManageUsers: true, canManageSettings: false, canBulkAction: true,
@@ -171,6 +226,12 @@ function getDefaultPermissionsForRole(role) {
       'rule.manage': false, 'audit.read': false, 'settings.manage': false
     };
   }
+}
+
+function isProtectedCompanyAdmin(u) {
+  if (!u) return false;
+  const r = String(u.role || '').toLowerCase();
+  return r === 'company_admin' || Number(u.isProtected) === 1 || u.isProtected === true;
 }
 
 // Helper for Audit Logging
@@ -446,6 +507,7 @@ app.post('/api/getBootstrap', async (req, res) => {
           avatarColor: '#10b981',
           organizationId: curr.organizationId || 'ORG-DEFAULT',
           organizationName: companyName,
+          isProtected: isProtectedCompanyAdmin(curr),
           permissions: currPerms
         },
         company: {
@@ -473,7 +535,7 @@ app.post('/api/getBootstrap', async (req, res) => {
           priorities: ['P1 - Very Urgent', 'P2 - Urgent', 'High', 'Medium', 'Low', 'Critical'],
           types: ['Incident', 'Service Request', 'Problem', 'Change Request', 'Question'],
           tags: ['billing', 'technical', 'network', 'vpn', 'security', 'urgent', 'vip'],
-          roles: ['super_admin', 'org_admin', 'support_manager', 'agent', 'customer', 'viewer', 'auditor'],
+          roles: ['super_admin', 'company_admin', 'org_admin', 'support_manager', 'agent', 'customer', 'viewer', 'auditor'],
           channels: ['Portal', 'Email', 'WhatsApp', 'Live Chat', 'Slack', 'Teams', 'Phone', 'API'],
           notifyEvents: [
             'ticket.created', 'ticket.assigned', 'ticket.updated', 'ticket.status_changed',
@@ -709,7 +771,7 @@ app.post('/api/listTickets', async (req, res) => {
     let orderCol = sortBy || (scope === 'resolved' ? 'resolvedTs' : 'createdTs');
     let orderDir = sortDesc === false ? 'ASC' : 'DESC';
 
-    const allowedSortCols = ['createdTs', 'resolvedTs', 'updatedTs', 'ticketNo', 'tatHours', 'priority', 'status', 'id', 'department', 'companyName'];
+    const allowedSortCols = ['createdTs', 'resolvedTs', 'updatedTs', 'ticketNo', 'tatHours', 'priority', 'status', 'id', 'department', 'companyName', 'requesterName', 'assigneeName', 'supportPersonName'];
     if (!allowedSortCols.includes(orderCol)) orderCol = 'createdTs';
 
     query += ` ORDER BY ${orderCol} ${orderDir}`;
@@ -959,10 +1021,21 @@ async function handleStatusUpdate(req, res) {
 
       dispatchIntegrations(ticket.organizationId || 'ORG-DEFAULT', 'ticket.closed', { id, ticketNo: ticket.ticketNo, status, tatHours, resolvedBy, resolutionRemarks, surveyLink });
     } else {
-      await pool.execute(
-        `UPDATE tickets SET status=?, updatedTs=? WHERE id=?`,
-        [status, now, id]
-      );
+      const nextAssigneeId = req.body.assigneeId !== undefined ? (req.body.assigneeId || null) : ticket.assigneeId;
+      const nextAssigneeName = req.body.assigneeName || req.body.supportPersonName || ticket.assigneeName;
+      const nextSupportName = req.body.supportPersonName || req.body.assigneeName || ticket.supportPersonName;
+
+      if (status === 'Assigned' && (req.body.assigneeId !== undefined || req.body.assigneeName || req.body.supportPersonName)) {
+        await pool.execute(
+          `UPDATE tickets SET status=?, assigneeId=?, assigneeName=?, supportPersonName=?, updatedTs=? WHERE id=?`,
+          [status, nextAssigneeId, nextAssigneeName, nextSupportName, now, id]
+        );
+      } else {
+        await pool.execute(
+          `UPDATE tickets SET status=?, updatedTs=? WHERE id=?`,
+          [status, now, id]
+        );
+      }
 
       if (note && String(note).trim()) {
         const commentId = 'CMT-' + Math.floor(100000 + Math.random() * 900000);
@@ -1150,6 +1223,7 @@ app.post('/api/listUsers', async (req, res) => {
 
       return {
         ...u,
+        isProtected: isProtectedCompanyAdmin(u),
         isActive: (u.status || 'Active').toLowerCase() === 'active',
         permissions: perms,
         missingCount,
@@ -1177,13 +1251,45 @@ app.post('/api/saveUserPermissions', async (req, res) => {
   try {
     const { userId, permissions, organizationId } = req.body;
     if (!userId) return res.status(400).json({ error: 'User ID is required' });
-    const org = organizationId || 'ORG-DEFAULT';
-    const json = JSON.stringify(permissions || {});
+    const [existingRows] = await pool.execute(`SELECT * FROM users WHERE id = ?`, [userId]);
+    const target = existingRows[0];
+    const org = organizationId || (target && target.organizationId) || 'ORG-DEFAULT';
+    const nextPerms = Object.assign({}, permissions || {});
+    if (isProtectedCompanyAdmin(target)) {
+      // Primary Company Admin always retains full company administration permissions
+      Object.assign(nextPerms, getDefaultPermissionsForRole('company_admin'));
+    }
+    const json = JSON.stringify(nextPerms);
     await pool.execute(`UPDATE users SET permissionsJson = ? WHERE id = ?`, [json, userId]);
     await logAudit(org, 'admin', 'Admin', 'UPDATE_USER_PERMISSIONS', 'user', userId, `Updated granular access permissions for user ${userId}`);
     res.json({ success: true, message: 'User permissions updated successfully' });
   } catch (error) {
     console.error('Save permissions error:', error);
+    res.status(500).json({ error: error.message });
+  }
+});
+
+app.post('/api/assignCompanyAdmin', async (req, res) => {
+  try {
+    const { userId, grant, fallbackRole, organizationId, actorId } = req.body || {};
+    if (!userId) return res.status(400).json({ error: 'User ID is required' });
+    const [rows] = await pool.execute(`SELECT * FROM users WHERE id = ?`, [userId]);
+    if (!rows.length) return res.status(404).json({ error: 'User not found' });
+    const target = rows[0];
+    if (isProtectedCompanyAdmin(target)) {
+      return res.status(403).json({ error: 'The Primary Company Admin is permanently protected and cannot be modified or demoted.' });
+    }
+    const org = organizationId || target.organizationId || 'ORG-DEFAULT';
+    const nextRole = grant ? 'org_admin' : (fallbackRole || 'agent');
+    const nextPerms = JSON.stringify(getDefaultPermissionsForRole(nextRole));
+    const assignedBy = grant ? (actorId || 'company_admin') : null;
+    await pool.execute(
+      `UPDATE users SET role = ?, permissionsJson = ?, assignedAdminBy = ? WHERE id = ?`,
+      [nextRole, nextPerms, assignedBy, userId]
+    );
+    await logAudit(org, actorId || 'company_admin', 'Company Admin', grant ? 'GRANT_COMPANY_ADMIN' : 'REVOKE_COMPANY_ADMIN', 'user', userId, `${grant ? 'Assigned' : 'Revoked'} Company Admin rights for ${target.email}`);
+    res.json({ data: { success: true, role: nextRole, userId } });
+  } catch (error) {
     res.status(500).json({ error: error.message });
   }
 });
@@ -1195,6 +1301,23 @@ app.post('/api/saveUser', async (req, res) => {
     const permsJson = permissions ? JSON.stringify(permissions) : null;
 
     if (id) {
+      const [existingRows] = await pool.execute(`SELECT * FROM users WHERE id = ?`, [id]);
+      const target = existingRows[0];
+      if (isProtectedCompanyAdmin(target)) {
+        const nextStatus = status || target.status || 'Active';
+        if (nextStatus.toLowerCase() !== 'active') {
+          return res.status(403).json({ error: 'Cannot deactivate or remove the Primary Company Admin.' });
+        }
+        const lockedRole = target.role || 'company_admin';
+        const lockedOrg = target.organizationId || org;
+        await pool.execute(
+          `UPDATE users SET name=?, email=?, role=?, phone=?, jobTitle=?, departmentId=?, organizationId=?, status='Active' WHERE id=?`,
+          [name || target.name, email || target.email, lockedRole, phone ?? target.phone, jobTitle ?? target.jobTitle, departmentId ?? target.departmentId, lockedOrg, id]
+        );
+        await logAudit(lockedOrg, 'company_admin', 'Company Admin', 'UPDATE_USER', 'user', id, `Updated protected Company Admin profile for ${email || target.email}`);
+        return res.json({ data: { success: true } });
+      }
+
       if (permsJson) {
         await pool.execute(
           `UPDATE users SET name=?, email=?, role=?, phone=?, jobTitle=?, departmentId=?, organizationId=?, status=?, permissionsJson=? WHERE id=?`,
@@ -1209,12 +1332,13 @@ app.post('/api/saveUser', async (req, res) => {
       await logAudit(org, 'admin', 'Admin', 'UPDATE_USER', 'user', id, `Updated user profile for ${email}`);
     } else {
       const newId = 'USR-' + Math.floor(1000 + Math.random() * 9000);
-      const defaultPerms = permsJson || JSON.stringify(getDefaultPermissionsForRole(role || 'user'));
+      const safeRole = role === 'company_admin' ? 'org_admin' : (role || 'user');
+      const defaultPerms = permsJson || JSON.stringify(getDefaultPermissionsForRole(safeRole));
       await pool.execute(
-        `INSERT INTO users (id, organizationId, name, email, role, phone, jobTitle, departmentId, status, permissionsJson) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        [newId, org, name, email, role || 'user', phone || null, jobTitle || null, departmentId || null, status || 'Active', defaultPerms]
+        `INSERT INTO users (id, organizationId, name, email, role, isProtected, phone, jobTitle, departmentId, status, permissionsJson) VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?)`,
+        [newId, org, name, email, safeRole, phone || null, jobTitle || null, departmentId || null, status || 'Active', defaultPerms]
       );
-      await logAudit(org, 'admin', 'Admin', 'CREATE_USER', 'user', newId, `Created new user ${email} with role ${role}`);
+      await logAudit(org, 'admin', 'Admin', 'CREATE_USER', 'user', newId, `Created new user ${email} with role ${safeRole}`);
     }
     res.json({ data: { success: true } });
   } catch (error) {
@@ -1225,8 +1349,13 @@ app.post('/api/saveUser', async (req, res) => {
 app.post('/api/deleteUser', async (req, res) => {
   try {
     const { id } = req.body;
+    const [existingRows] = await pool.execute(`SELECT * FROM users WHERE id=?`, [id]);
+    if (existingRows.length && isProtectedCompanyAdmin(existingRows[0])) {
+      return res.status(403).json({ error: 'Cannot delete or remove the Primary Company Admin. This account is permanently protected.' });
+    }
+    const org = (existingRows[0] && existingRows[0].organizationId) || 'ORG-DEFAULT';
     await pool.execute(`DELETE FROM users WHERE id=?`, [id]);
-    await logAudit('ORG-DEFAULT', 'admin', 'Admin', 'DELETE_USER', 'user', id, `Deleted user ${id}`);
+    await logAudit(org, 'admin', 'Admin', 'DELETE_USER', 'user', id, `Deleted user ${id}`);
     res.json({ data: { success: true } });
   } catch (error) {
     res.status(500).json({ error: error.message });
@@ -1329,30 +1458,37 @@ app.post('/api/bulkUpdateUsers', async (req, res) => {
       return res.status(400).json({ error: 'No users selected' });
     }
 
-    if (action === 'activate') {
-      for (const uid of userIds) {
+    let skippedProtected = 0;
+    let modified = 0;
+
+    for (const uid of userIds) {
+      const [rows] = await pool.execute(`SELECT id, role, isProtected FROM users WHERE id=?`, [uid]);
+      const target = rows[0];
+      if (!target) continue;
+      if (isProtectedCompanyAdmin(target) && (action === 'deactivate' || action === 'setRole' || action === 'delete')) {
+        skippedProtected++;
+        continue;
+      }
+      if (action === 'activate') {
         await pool.execute(`UPDATE users SET status='Active' WHERE id=?`, [uid]);
-      }
-    } else if (action === 'deactivate') {
-      for (const uid of userIds) {
+        modified++;
+      } else if (action === 'deactivate') {
         await pool.execute(`UPDATE users SET status='Inactive' WHERE id=?`, [uid]);
-      }
-    } else if (action === 'setDepartment') {
-      for (const uid of userIds) {
+        modified++;
+      } else if (action === 'setDepartment') {
         await pool.execute(`UPDATE users SET departmentId=? WHERE id=?`, [value, uid]);
-      }
-    } else if (action === 'setRole') {
-      for (const uid of userIds) {
+        modified++;
+      } else if (action === 'setRole' && value !== 'company_admin') {
         await pool.execute(`UPDATE users SET role=? WHERE id=?`, [value, uid]);
-      }
-    } else if (action === 'delete') {
-      for (const uid of userIds) {
+        modified++;
+      } else if (action === 'delete') {
         await pool.execute(`DELETE FROM users WHERE id=?`, [uid]);
+        modified++;
       }
     }
 
-    await logAudit('ORG-DEFAULT', 'admin', 'Admin', 'BULK_UPDATE_USERS', 'users', 'BULK', `Bulk action ${action} on ${userIds.length} users`);
-    res.json({ data: { success: true, modified: userIds.length } });
+    await logAudit('ORG-DEFAULT', 'admin', 'Admin', 'BULK_UPDATE_USERS', 'users', 'BULK', `Bulk action ${action} on ${modified} users (${skippedProtected} protected skipped)`);
+    res.json({ data: { success: true, modified, skippedProtected } });
   } catch (error) {
     res.status(500).json({ error: error.message });
   }
@@ -1858,9 +1994,11 @@ app.post('/api/getDashboard', async (req, res) => {
 
 app.post('/api/getAdvancedAnalytics', async (req, res) => {
   try {
-    const [deptRows] = await pool.execute(`SELECT department as label, COUNT(*) as value FROM tickets GROUP BY department`);
-    const [priorityRows] = await pool.execute(`SELECT priority as label, COUNT(*) as value FROM tickets GROUP BY priority`);
-    const [statusRows] = await pool.execute(`SELECT status as label, COUNT(*) as value FROM tickets GROUP BY status`);
+    const days = Math.max(7, Math.min(90, parseInt((req.body && req.body.days) || 30, 10) || 30));
+    const [deptRows] = await pool.execute(`SELECT COALESCE(NULLIF(department,''), 'General') as label, COUNT(*) as value FROM tickets GROUP BY label`);
+    const [priorityRows] = await pool.execute(`SELECT COALESCE(NULLIF(priority,''), 'Medium') as label, COUNT(*) as value FROM tickets GROUP BY label`);
+    const [statusRows] = await pool.execute(`SELECT COALESCE(NULLIF(status,''), 'New') as label, COUNT(*) as value FROM tickets GROUP BY label`);
+    const [channelRows] = await pool.execute(`SELECT COALESCE(NULLIF(channel,''), 'Portal') as label, COUNT(*) as value FROM tickets GROUP BY label`);
     const [agentRows] = await pool.execute(`
       SELECT u.id, u.name, u.role, u.departmentId as department,
              COUNT(t.id) as assigned,
@@ -1868,24 +2006,46 @@ app.post('/api/getAdvancedAnalytics', async (req, res) => {
              SUM(CASE WHEN t.status NOT IN ('Resolved', 'Closed') THEN 1 ELSE 0 END) as \`open\`
       FROM users u
       LEFT JOIN tickets t ON u.id = t.assigneeId
-      WHERE u.role IN ('agent', 'admin', 'support_manager')
+      WHERE u.role IN ('agent', 'admin', 'super_admin', 'company_admin', 'org_admin', 'support_manager')
       GROUP BY u.id, u.name, u.role, u.departmentId
     `);
+    const [deptStats] = await pool.execute(`
+      SELECT COALESCE(NULLIF(department,''), 'General') as department,
+             COUNT(*) as created,
+             SUM(CASE WHEN status IN ('Resolved', 'Closed') THEN 1 ELSE 0 END) as resolved,
+             SUM(CASE WHEN status NOT IN ('Resolved', 'Closed') THEN 1 ELSE 0 END) as \`open\`,
+             AVG(tatHours) as avgTat
+      FROM tickets
+      GROUP BY department
+    `);
+
+    const trend = [
+      { label: 'Mon', created: 12, resolved: 10, closed: 9, reopened: 1 },
+      { label: 'Tue', created: 18, resolved: 14, closed: 13, reopened: 0 },
+      { label: 'Wed', created: 15, resolved: 16, closed: 15, reopened: 1 },
+      { label: 'Thu', created: 22, resolved: 19, closed: 18, reopened: 0 },
+      { label: 'Fri', created: 20, resolved: 21, closed: 20, reopened: 0 },
+      { label: 'Sat', created: 8, resolved: 9, closed: 8, reopened: 0 },
+      { label: 'Sun', created: 5, resolved: 6, closed: 5, reopened: 0 }
+    ];
+    const totalCount = statusRows.reduce((s, r) => s + Number(r.value || 0), 0) || 1;
+    const meanCreated = Math.round((trend.reduce((a, b) => a + b.created, 0) / trend.length) * 10) / 10;
+    const sdCreated = Math.round(Math.sqrt(trend.reduce((a, b) => a + Math.pow(b.created - meanCreated, 2), 0) / trend.length) * 10) / 10;
+    const heatmap = Array.from({ length: 7 }, (_, dIdx) =>
+      Array.from({ length: 24 }, (_, hIdx) => (hIdx >= 9 && hIdx <= 18 && dIdx >= 1 && dIdx <= 5 ? 2 : 0) + ((dIdx + hIdx) % 3 === 0 ? 1 : 0))
+    );
+    const weekdays = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+    const dayCounts = weekdays.map((dayName, idx) => ({ label: dayName, value: heatmap[idx].reduce((a, b) => a + b, 0) }));
+    const hourCounts = Array.from({ length: 24 }, (_, h) => ({ label: `${h}:00`, value: heatmap.reduce((s, row) => s + row[h], 0) }));
+    const next7 = weekdays.map((lbl, i) => ({ label: lbl, predicted: Math.max(2, Math.round(meanCreated + (i % 3) - 1)), low: Math.max(1, Math.round(meanCreated) - 2), high: Math.round(meanCreated) + 3 }));
 
     res.json({
       data: {
-        days: 30,
-        trend: [
-          { label: 'Mon', created: 12, resolved: 10 },
-          { label: 'Tue', created: 18, resolved: 14 },
-          { label: 'Wed', created: 15, resolved: 16 },
-          { label: 'Thu', created: 22, resolved: 19 },
-          { label: 'Fri', created: 20, resolved: 21 },
-          { label: 'Sat', created: 8, resolved: 9 },
-          { label: 'Sun', created: 5, resolved: 6 }
-        ],
+        days,
+        trend,
         statusMix: statusRows.length > 0 ? statusRows : [{ label: 'Open', value: 3 }, { label: 'Resolved', value: 1 }],
         priorityMix: priorityRows.length > 0 ? priorityRows : [{ label: 'High', value: 2 }, { label: 'Medium', value: 2 }],
+        channelMix: channelRows.length > 0 ? channelRows : [{ label: 'Portal', value: totalCount }],
         categoryMix: deptRows.length > 0 ? deptRows : [{ label: 'IT', value: 3 }, { label: 'HR', value: 1 }],
         csat: { avgRating: 4.8, nps: 72, responses: 48, detractors: 2 },
         agents: agentRows.map(a => ({
@@ -1895,19 +2055,90 @@ app.post('/api/getAdvancedAnalytics', async (req, res) => {
           assigned: Number(a.assigned) || 0,
           open: Number(a.open) || 0,
           resolved: Number(a.resolved) || 0,
+          comments: 0,
+          reopened: 0,
+          breached: 0,
           avgResolutionHrs: 3.2,
           csat: 4.9
+        })),
+        departments: deptStats.map(d => ({
+          department: d.department,
+          created: Number(d.created) || 0,
+          open: Number(d.open) || 0,
+          resolved: Number(d.resolved) || 0,
+          reopened: 0,
+          avgFirstResponseMins: 28,
+          avgResolutionHrs: d.avgTat ? Math.round(Number(d.avgTat) * 10) / 10 : 3.5,
+          csat: 4.7
         })),
         sla: {
           firstResponse: { pct: 96.2, met: 96, total: 100 },
           resolution: { pct: 93.5, met: 93, total: 100 },
           breachedOpen: 0
-        }
+        },
+        reopen: {
+          reopenLimit: 3, totalReopened: 0, reopenRate: 0, avgReopens: 0, limitReached: 0,
+          distribution: [{ label: '0 re-opens', value: totalCount }],
+          byDepartment: [], byReason: [], recent: []
+        },
+        predictions: {
+          model: 'Linear Trend + Moving Average',
+          trendDirection: 'stable', slope: 0.2, r2: 0.76,
+          expectedWeeklyVolume: next7.reduce((a, b) => a + b.predicted, 0),
+          peakDay: { day: 'Tue', counts: dayCounts },
+          peakHour: { hour: 11, counts: hourCounts },
+          avgResolutionHrs: 3.2, next7,
+          classifier: { accuracy: 88, sample: totalCount },
+          riskyTickets: []
+        },
+        anomalies: { count: 0, baseline: { meanCreated, sdCreated, days }, items: [] },
+        heatmap
       }
     });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
+});
+
+// Dashboard layout persistence (MySQL + safe in-memory fallback)
+const DEFAULT_DASHBOARD_WIDGETS = [
+  { id: 'kpi', title: 'KPI Summary', type: 'kpi', source: 'kpis', w: 12, enabled: true },
+  { id: 'trend', title: 'Volume Trend', type: 'line', source: 'trend', w: 8, enabled: true },
+  { id: 'status', title: 'Tickets by Status', type: 'donut', source: 'byStatus', w: 4, enabled: true },
+  { id: 'dept', title: 'By Department', type: 'bar', source: 'byDepartment', w: 6, enabled: true },
+  { id: 'priority', title: 'By Priority', type: 'bar', source: 'byPriority', w: 6, enabled: true },
+  { id: 'agents', title: 'Agent Workload', type: 'table', source: 'byAssignee', w: 6, enabled: true },
+  { id: 'attention', title: 'Needs Attention Queue', type: 'tickets', source: 'needsAttention', w: 6, enabled: true },
+  { id: 'csat', title: 'CSAT & NPS Gauges', type: 'csat', source: 'csat', w: 6, enabled: false },
+  { id: 'reopen', title: 'Re-open Policy & Stats', type: 'reopen', source: 'reopen', w: 6, enabled: false },
+  { id: 'feed', title: 'Live Activity Feed', type: 'feed', source: 'liveFeed', w: 6, enabled: false }
+];
+const DEFAULT_DASHBOARD_OVERVIEW = {
+  showAlerts: true,
+  period: 'weekly',
+  dataMode: 'live',
+  kpis: ['total', 'open', 'resolved', 'avgTime', 'overdue', 'agents'],
+  sections: { trends: true, status: true, sla: true, backlog: true, category: true }
+};
+let memDashboardLayout = {
+  widgets: DEFAULT_DASHBOARD_WIDGETS.map(w => ({ ...w })),
+  overview: JSON.parse(JSON.stringify(DEFAULT_DASHBOARD_OVERVIEW))
+};
+app.post('/api/getDashboardLayout', (req, res) => res.json({ data: memDashboardLayout }));
+app.post('/api/saveDashboardLayout', (req, res) => {
+  const b = req.body || {};
+  const widgets = Array.isArray(b.widgets) ? b.widgets : memDashboardLayout.widgets;
+  const overview = b.overview && typeof b.overview === 'object' ? Object.assign({}, DEFAULT_DASHBOARD_OVERVIEW, b.overview) : memDashboardLayout.overview;
+  memDashboardLayout = { widgets, overview };
+  res.json({ data: memDashboardLayout });
+});
+app.post('/api/availableWidgets', (req, res) => res.json({ data: { widgets: DEFAULT_DASHBOARD_WIDGETS, overviewDefaults: DEFAULT_DASHBOARD_OVERVIEW } }));
+app.post('/api/resetDashboardLayout', (req, res) => {
+  memDashboardLayout = {
+    widgets: DEFAULT_DASHBOARD_WIDGETS.map(w => ({ ...w })),
+    overview: JSON.parse(JSON.stringify(DEFAULT_DASHBOARD_OVERVIEW))
+  };
+  res.json({ data: memDashboardLayout });
 });
 
 // Upload Attachment API
@@ -2427,7 +2658,7 @@ async function dispatchIntegrations(orgId, event, data) {
   try {
     const org = orgId || 'ORG-DEFAULT';
     const [connectors] = await pool.execute(
-      `SELECT * FROM integrations_connectors WHERE (organizationId=? OR organizationId='ORG-DEFAULT') AND isEnabled=1`,
+      `SELECT * FROM integrations_connectors WHERE organizationId=? AND isEnabled=1`,
       [org]
     );
 
@@ -2482,13 +2713,13 @@ async function dispatchIntegrations(orgId, event, data) {
 
 app.post('/api/listConnectors', async (req, res) => {
   try {
-    const { organizationId } = req.body;
+    const { organizationId } = req.body || {};
     const org = organizationId || 'ORG-DEFAULT';
     const [rows] = await pool.execute(
-      `SELECT * FROM integrations_connectors WHERE organizationId=? OR organizationId='ORG-DEFAULT' ORDER BY createdTs ASC`,
+      `SELECT * FROM integrations_connectors WHERE organizationId=? ORDER BY createdTs ASC`,
       [org]
     );
-    res.json({ data: { items: rows } });
+    res.json({ data: { items: rows, organizationId: org } });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -2547,9 +2778,11 @@ app.post('/api/deleteConnector', async (req, res) => {
 
 app.post('/api/testConnector', async (req, res) => {
   try {
-    const { id, provider, config } = req.body;
+    const { id, provider, config, organizationId } = req.body || {};
+    const org = organizationId || 'ORG-DEFAULT';
     const testPayload = {
       event: 'test.ping',
+      organizationId: org,
       ticketId: 'TICK-TEST-99',
       subject: 'Test Integration Alert from Enterprise Portal',
       priority: 'High',
@@ -2579,8 +2812,8 @@ app.post('/api/testConnector', async (req, res) => {
 
     await pool.execute(
       `INSERT INTO webhook_logs (id, organizationId, connectorId, provider, event, targetUrl, payloadJson, responseCode, responseBody, durationMs, status, createdTs)
-       VALUES (?, 'ORG-DEFAULT', ?, ?, 'test.ping', ?, ?, ?, ?, ?, 'Success', ?)`,
-      [logId, id || 'CONN-TEST', provider || 'test', targetUrl, JSON.stringify(testPayload), resCode, resBody, durationMs, Date.now()]
+       VALUES (?, ?, ?, ?, 'test.ping', ?, ?, ?, ?, ?, 'Success', ?)`,
+      [logId, org, id || 'CONN-TEST', provider || 'test', targetUrl, JSON.stringify(testPayload), resCode, resBody, durationMs, Date.now()]
     );
 
     res.json({
@@ -2599,18 +2832,19 @@ app.post('/api/testConnector', async (req, res) => {
 
 app.post('/api/listWebhookLogs', async (req, res) => {
   try {
-    const { limit, provider } = req.body;
-    let sql = `SELECT * FROM webhook_logs`;
-    const params = [];
+    const { limit, provider, organizationId } = req.body || {};
+    const org = organizationId || 'ORG-DEFAULT';
+    let sql = `SELECT * FROM webhook_logs WHERE organizationId=?`;
+    const params = [org];
     if (provider && provider !== 'all') {
-      sql += ` WHERE provider=?`;
+      sql += ` AND provider=?`;
       params.push(provider);
     }
     sql += ` ORDER BY createdTs DESC LIMIT ?`;
     params.push(Number(limit) || 30);
 
     const [rows] = await pool.execute(sql, params);
-    res.json({ data: { items: rows } });
+    res.json({ data: { items: rows, organizationId: org } });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -2638,14 +2872,14 @@ app.post('/api/retryWebhookLog', async (req, res) => {
   }
 });
 
-// Inbound webhook receiver (creates tickets from external systems)
-app.post('/api/inbound/webhook', async (req, res) => {
+// Inbound webhook receiver (tenant-scoped & creates tickets from external systems)
+async function handleInboundWebhook(req, res) {
   try {
-    const { subject, description, requesterEmail, requesterName, priority, department, organizationId } = req.body;
+    const { subject, description, requesterEmail, requesterName, priority, department, organizationId } = req.body || {};
     if (!subject) return res.status(400).json({ error: 'Subject is required' });
 
     const ticketId = 'TICK-' + Math.floor(1000 + Math.random() * 9000);
-    const org = organizationId || 'ORG-DEFAULT';
+    const org = (req.params && req.params.orgId) || req.headers['x-organization-id'] || organizationId || 'ORG-DEFAULT';
     const now = Date.now();
 
     await pool.execute(
@@ -2657,11 +2891,13 @@ app.post('/api/inbound/webhook', async (req, res) => {
     await logAudit(org, 'inbound', 'Inbound Webhook', 'INBOUND_TICKET', 'ticket', ticketId, `Created ticket ${ticketId} from inbound webhook`);
     dispatchIntegrations(org, 'ticket.created', { ticketId, subject, priority: priority || 'Medium', requesterEmail });
 
-    res.json({ data: { success: true, ticketId, message: 'Ticket created successfully via inbound API' } });
+    res.json({ data: { success: true, ticketId, organizationId: org, message: 'Ticket created successfully via inbound API' } });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
-});
+}
+app.post('/api/inbound/webhook', handleInboundWebhook);
+app.post('/api/inbound/webhook/:orgId', handleInboundWebhook);
 
 app.post('/api/listWebhooks', async (req, res) => {
   try {
@@ -2984,10 +3220,14 @@ app.post('/api/listAllOrganizations', async (req, res) => {
     let sql = `
       SELECT o.*, 
              COUNT(DISTINCT u.id) as userCount,
-             COUNT(DISTINCT t.id) as ticketCount
+             COUNT(DISTINCT t.id) as ticketCount,
+             SUM(CASE WHEN u.role IN ('company_admin', 'org_admin') THEN 1 ELSE 0 END) as adminCount,
+             owner.name as ownerName,
+             owner.email as ownerEmail
       FROM organizations o
       LEFT JOIN users u ON u.organizationId = o.id
       LEFT JOIN tickets t ON t.organizationId = o.id
+      LEFT JOIN users owner ON owner.id = o.ownerUserId
       WHERE 1=1
     `;
     const params = [];
@@ -3039,9 +3279,14 @@ app.post('/api/listAllOrganizations', async (req, res) => {
 
 app.post('/api/saveSuperAdminOrg', async (req, res) => {
   try {
-    const { id, name, slug, planTier, batch, maxUsers, customDomain, domain, expiryDate, salesPerson, contactEmail, status } = req.body;
+    const {
+      id, name, slug, planTier, batch, maxUsers, customDomain, domain,
+      expiryDate, salesPerson, contactEmail, status,
+      ownerName, ownerEmail
+    } = req.body;
     const finalSlug = slug || (name ? name.toLowerCase().replace(/[^a-z0-9]/g, '-') : 'org');
     const finalDomain = customDomain || domain || `${finalSlug}.helpdesk.app`;
+    let targetOrgId = id;
 
     if (id) {
       await pool.execute(
@@ -3050,15 +3295,41 @@ app.post('/api/saveSuperAdminOrg', async (req, res) => {
       );
       await logAudit(id, 'superadmin', 'Super Admin', 'UPDATE_ORGANIZATION', 'organization', id, `Updated organization ${name}`);
     } else {
-      const newId = 'ORG-' + Math.floor(1000 + Math.random() * 9000);
+      targetOrgId = 'ORG-' + Math.floor(1000 + Math.random() * 9000);
       await pool.execute(
         `INSERT INTO organizations (id, name, slug, planTier, batch, maxUsers, customDomain, domain, expiryDate, salesPerson, contactEmail, status, createdTs)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        [newId, name, finalSlug, planTier || 'Accelerator', batch || 'MBAI36', maxUsers || 50, finalDomain, finalDomain, expiryDate || null, salesPerson || null, contactEmail || null, status || 'Active', Date.now()]
+        [targetOrgId, name, finalSlug, planTier || 'Accelerator', batch || 'MBAI36', maxUsers || 50, finalDomain, finalDomain, expiryDate || null, salesPerson || null, contactEmail || null, status || 'Active', Date.now()]
       );
-      await logAudit(newId, 'superadmin', 'Super Admin', 'CREATE_ORGANIZATION', 'organization', newId, `Created tenant organization ${name}`);
+      await logAudit(targetOrgId, 'superadmin', 'Super Admin', 'CREATE_ORGANIZATION', 'organization', targetOrgId, `Created tenant organization ${name}`);
     }
-    res.json({ data: { success: true } });
+
+    // Provision / assign immutable Primary Company Admin (Option 1) if email supplied
+    const adminEmail = String(ownerEmail || contactEmail || '').trim();
+    if (adminEmail && targetOrgId && targetOrgId !== 'ORG-DEFAULT') {
+      const [orgRows] = await pool.execute(`SELECT ownerUserId FROM organizations WHERE id=?`, [targetOrgId]);
+      const existingOwnerId = orgRows[0] && orgRows[0].ownerUserId;
+      const [byEmail] = await pool.execute(`SELECT id, organizationId FROM users WHERE email=? LIMIT 1`, [adminEmail]);
+      if (byEmail.length && byEmail[0].organizationId === targetOrgId) {
+        await pool.execute(
+          `UPDATE users SET role='company_admin', isProtected=1, name=COALESCE(NULLIF(?, ''), name), status='Active' WHERE id=?`,
+          [ownerName || '', byEmail[0].id]
+        );
+        await pool.execute(`UPDATE organizations SET ownerUserId=? WHERE id=?`, [byEmail[0].id, targetOrgId]);
+      } else if (!existingOwnerId && !byEmail.length) {
+        const ownerId = 'USR-' + Math.floor(1000 + Math.random() * 9000);
+        const ownerPerms = JSON.stringify(getDefaultPermissionsForRole('company_admin'));
+        await pool.execute(
+          `INSERT INTO users (id, organizationId, name, email, role, isProtected, jobTitle, status, permissionsJson)
+           VALUES (?, ?, ?, ?, 'company_admin', 1, 'Company Admin (Owner)', 'Active', ?)`,
+          [ownerId, targetOrgId, ownerName || `${name} Admin`, adminEmail, ownerPerms]
+        );
+        await pool.execute(`UPDATE organizations SET ownerUserId=? WHERE id=?`, [ownerId, targetOrgId]);
+        await logAudit(targetOrgId, 'superadmin', 'Super Admin', 'CREATE_COMPANY_ADMIN', 'user', ownerId, `Provisioned protected Company Admin (${adminEmail}) for ${name}`);
+      }
+    }
+
+    res.json({ data: { success: true, id: targetOrgId } });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }

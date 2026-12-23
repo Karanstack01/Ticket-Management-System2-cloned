@@ -167,8 +167,28 @@
         }
         return '<span class="' + cls + '" style="flex-shrink:0">' + U.esc(U.initials(name)) + '</span>';
     }
-    function isStaff() { return S.user && ['admin', 'manager', 'agent'].indexOf(S.user.role) >= 0; }
-    function isAdmin() { return S.user && S.user.role === 'admin'; }
+    function isStaff() {
+        var r = String((S.user && S.user.role) || '').toLowerCase();
+        return ['admin', 'super_admin', 'company_admin', 'org_admin', 'manager', 'support_manager', 'agent'].indexOf(r) >= 0;
+    }
+    function isSuperAdmin() {
+        var r = String((S.user && S.user.role) || '').toLowerCase();
+        return r === 'super_admin' || r === 'admin';
+    }
+    function isCompanyAdmin() {
+        var r = String((S.user && S.user.role) || '').toLowerCase();
+        return r === 'company_admin' || !!(S.user && S.user.isProtected);
+    }
+    function isAdmin() {
+        var r = String((S.user && S.user.role) || '').toLowerCase();
+        return ['admin', 'super_admin', 'company_admin', 'org_admin'].indexOf(r) >= 0;
+    }
+    function canAssignAdmins() {
+        return isSuperAdmin() || isCompanyAdmin() || can('admin.assign');
+    }
+    function activeOrgId() {
+        return (S.tenant && S.tenant.id) || (S.user && S.user.organizationId) || 'ORG-DEFAULT';
+    }
     function cfg(k, d) {
         if (S.boot && S.boot.config && S.boot.config[k] !== undefined) {
             var v = S.boot.config[k];
@@ -250,6 +270,8 @@
             });
         },
         scrollToTop: function () {
+            var mainEl = document.querySelector('.main');
+            if (mainEl) mainEl.scrollTo({ top: 0, behavior: 'smooth' });
             window.scrollTo({ top: 0, behavior: 'smooth' });
             var tw = document.getElementById('cboxTableScrollWrap');
             if (tw) tw.scrollTo({ top: 0, behavior: 'smooth' });
@@ -941,7 +963,7 @@
                 var large = (a1 - a0) > Math.PI ? 1 : 0;
                 var x0 = cx + r * Math.cos(a0), y0 = cy + r * Math.sin(a0);
                 var x1 = cx + r * Math.cos(a1), y1 = cy + r * Math.sin(a1);
-                paths += '<path d="M' + cx + ',' + cy + ' L' + x0.toFixed(2) + ',' + y0.toFixed(2) + ' A' + r + ',' + r + ' 0 ' + large + ' 1 ' + x1.toFixed(2) + ',' + y1.toFixed(2) + ' Z" fill="' + colors[i % colors.length] + '" opacity=".92"><title>' + U.esc(d.label) + ': ' + v + '</title></path>';
+                paths += '<path class="sd-donut-slice" d="M' + cx + ',' + cy + ' L' + x0.toFixed(2) + ',' + y0.toFixed(2) + ' A' + r + ',' + r + ' 0 ' + large + ' 1 ' + x1.toFixed(2) + ',' + y1.toFixed(2) + ' Z" fill="' + colors[i % colors.length] + '" opacity=".92" style="transform-origin:' + cx + 'px ' + cy + 'px;animation-delay:' + (i * 90) + 'ms"><title>' + U.esc(d.label) + ': ' + v + '</title></path>';
                 a0 = a1;
             });
             var legend = data.filter(function (d) { return d.value; }).map(function (d, i) {
@@ -949,7 +971,7 @@
             }).join('');
             return '<div class="donut-wrap"><svg width="' + size + '" height="' + size + '" viewBox="0 0 ' + size + ' ' + size + '">' + paths +
                 '<circle cx="' + cx + '" cy="' + cy + '" r="' + (r * 0.58) + '" fill="#fff"/>' +
-                '<text x="' + cx + '" y="' + (cy - 2) + '" text-anchor="middle" font-size="20" font-weight="800" fill="#0f172a">' + total + '</text>' +
+                '<text class="anim-num" x="' + cx + '" y="' + (cy - 2) + '" text-anchor="middle" font-size="20" font-weight="800" fill="#0f172a">' + total + '</text>' +
                 '<text x="' + cx + '" y="' + (cy + 14) + '" text-anchor="middle" font-size="9" fill="#64748b">TOTAL</text></svg>' +
                 '<div class="legend" style="flex-direction:column;align-items:flex-start;gap:5px">' + legend + '</div></div>';
         },
@@ -959,8 +981,8 @@
             var colors = opt.colors || ['#4f46e5', '#0ea5e9', '#10b981', '#f59e0b'];
             return '<div class="hbar-list">' + data.map(function (d, i) {
                 var pct = Math.round((Number(d.value) || 0) / max * 100);
-                return '<div class="hbar"><div class="t"><span>' + U.esc(d.label) + '</span><b>' + (d.value || 0) + '</b></div>' +
-                    '<div class="track"><div class="fill" style="width:' + pct + '%;background:' + (d.color || colors[i % colors.length]) + '"></div></div></div>';
+                return '<div class="hbar"><div class="t"><span>' + U.esc(d.label) + '</span><b class="anim-num">' + (d.value || 0) + '</b></div>' +
+                    '<div class="track"><div class="fill anim-bar-fill" data-anim-w="' + pct + '%" style="width:0%;background:' + (d.color || colors[i % colors.length]) + ';transition-delay:' + (i * 55) + 'ms"></div></div></div>';
             }).join('') + '</div>';
         },
         line: function (series, opt) {
@@ -1020,11 +1042,93 @@
             var r = 42, c = 2 * Math.PI * r, off = c * (1 - Math.max(0, Math.min(100, pct)) / 100);
             return '<div class="sd-gauge"><svg width="118" height="118" viewBox="0 0 120 120">' +
                 '<circle class="sd-gauge-track" cx="60" cy="60" r="' + r + '" fill="none" stroke="#eef2f7" stroke-width="11"/>' +
-                '<circle cx="60" cy="60" r="' + r + '" fill="none" stroke="' + (color || '#4f46e5') + '" stroke-width="11" stroke-linecap="round" stroke-dasharray="' + c + '" stroke-dashoffset="' + off + '" transform="rotate(-90 60 60)"/>' +
-                '<text class="sd-gauge-val" x="60" y="58" text-anchor="middle" font-size="20" font-weight="800">' + Math.round(pct) + '%</text>' +
+                '<circle class="sd-gauge-arc" cx="60" cy="60" r="' + r + '" fill="none" stroke="' + (color || '#4f46e5') + '" stroke-width="11" stroke-linecap="round" stroke-dasharray="' + c + '" stroke-dashoffset="' + c + '" data-target-offset="' + off + '" transform="rotate(-90 60 60)"/>' +
+                '<text class="sd-gauge-val anim-num" x="60" y="58" text-anchor="middle" font-size="20" font-weight="800">' + Math.round(pct) + '%</text>' +
                 '<text class="sd-gauge-lbl" x="60" y="75" text-anchor="middle" font-size="10" font-weight="600">' + U.esc(label || '') + '</text></svg></div>';
         }
     };
+
+    /* ----------------------- Reusable Count-Up & Chart Animation FX ----------------------- */
+    var AnimFX = {
+        reduced: function () {
+            try { return window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) { return false; }
+        },
+        countEl: function (el, duration) {
+            if (!el || el.dataset.animDone === '1') return;
+            var raw = (el.dataset.targetText || el.textContent || '').trim();
+            if (!raw) return;
+            // Match optional sign (+/-), number (with commas/decimals), and optional suffix (h, %, hrs, etc.)
+            var m = raw.match(/^([+-]?)(\d[\d,]*(?:\.\d+)?)(.*)$/);
+            if (!m) return;
+            var sign = m[1] || '';
+            var numStr = m[2].replace(/,/g, '');
+            var target = parseFloat(numStr);
+            if (!isFinite(target)) return;
+            var suffix = m[3] || '';
+            var decimals = (numStr.indexOf('.') >= 0) ? (numStr.split('.')[1] || '').length : 0;
+            var hasComma = m[2].indexOf(',') >= 0;
+
+            el.dataset.animDone = '1';
+            el.dataset.targetText = raw;
+
+            if (AnimFX.reduced() || target === 0) {
+                el.textContent = raw;
+                return;
+            }
+            var dur = duration || 900;
+            var startTs = null;
+            function fmt(v) {
+                var s = decimals > 0 ? v.toFixed(decimals) : String(Math.round(v));
+                if (hasComma) {
+                    var parts = s.split('.');
+                    parts[0] = parts[0].replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+                    s = parts.join('.');
+                }
+                return sign + s + suffix;
+            }
+            function tick(ts) {
+                if (startTs === null) startTs = ts;
+                var p = Math.min(1, (ts - startTs) / dur);
+                var eased = 1 - Math.pow(1 - p, 3);
+                el.textContent = fmt(target * eased);
+                if (p < 1) requestAnimationFrame(tick);
+                else el.textContent = raw;
+            }
+            el.textContent = fmt(0);
+            requestAnimationFrame(tick);
+        },
+        countUp: function (root) {
+            var scope = root || document;
+            var sel = '.hd-kpi-val, .hd-donut-val, .kpi .value, .anim-num, [data-anim-count]';
+            [].forEach.call(scope.querySelectorAll(sel), function (el, idx) {
+                // Avoid double-animating elements that already contain child tags
+                if (el.children && el.children.length > 0 && !el.classList.contains('anim-num-force')) return;
+                setTimeout(function () { AnimFX.countEl(el, 850 + Math.min(idx, 6) * 60); }, Math.min(idx, 8) * 35);
+            });
+        },
+        bars: function (root) {
+            var scope = root || document;
+            var barEls = scope.querySelectorAll('[data-anim-w]');
+            requestAnimationFrame(function () {
+                setTimeout(function () {
+                    [].forEach.call(barEls, function (b, idx) {
+                        var w = b.getAttribute('data-anim-w');
+                        if (!b.style.transitionDelay) b.style.transitionDelay = (idx * 45) + 'ms';
+                        b.style.width = w;
+                    });
+                    [].forEach.call(scope.querySelectorAll('.sd-gauge-arc[data-target-offset]'), function (arc) {
+                        arc.style.strokeDashoffset = arc.getAttribute('data-target-offset');
+                    });
+                }, 40);
+            });
+        },
+        run: function (root) {
+            var scope = root || document;
+            AnimFX.countUp(scope);
+            AnimFX.bars(scope);
+        }
+    };
+    window.AnimFX = AnimFX;
 
     window.view = function (html, keepScroll) {
         var el = document.getElementById('appView') || document.getElementById('view') || document.getElementById('root');
@@ -1267,7 +1371,7 @@
         { id: 'replies', label: 'Saved Replies', icon: '<span class="material-symbols-outlined">mail</span>', perm: 'savedreply.manage' },
         { id: 'templates', label: 'Ticket Templates', icon: '<span class="material-symbols-outlined">content_paste</span>', perm: 'template.manage' },
         { group: 'Super Admin' },
-        { id: 'superadmin', label: 'Super Admin Console', icon: '<span class="material-symbols-outlined">shield_person</span>', roleOnly: ['admin', 'super_admin', 'org_admin'] }
+        { id: 'superadmin', label: 'Super Admin Console', icon: '<span class="material-symbols-outlined">shield_person</span>', roleOnly: ['admin', 'super_admin'] }
     ];
 
     /* Dedicated minimal navigation for End Users (role: user / customer) */
@@ -1345,6 +1449,7 @@
             '</div></button>' +
             '</div></aside>' +
             '<div class="main">' +
+            '<div class="topbar-wrap">' +
             '<div class="topbar">' +
             '<button class="btn icon ghost" id="menuBtn" onclick="document.getElementById(\'sidebar\').classList.toggle(\'open\')" style="display:none" aria-label="Menu"><span class="material-symbols-outlined">menu</span></button>' +
             '<div class="topbar-titles"><h1 id="pageTitle">Dashboard</h1><div class="sub" id="pageSub"></div></div>' +
@@ -1362,6 +1467,7 @@
             '<button class="btn primary topbar-cta" onclick="Views.NewTicket.open()"' + (can('ticket.create') ? '' : ' disabled') + ' title="Shortcut: Press N"><span class="material-symbols-outlined" style="font-size:17px">add</span> New Ticket</button>' +
             '<button type="button" class="btn icon ghost bell-btn sd-bc-pill" id="broadcastPill" style="display:none" onclick="UI.openCurrentBroadcast()" title="Organization notice" aria-label="Organization notice"><span class="material-symbols-outlined" style="font-size:20px">campaign</span></button>' +
             '<button class="btn icon ghost bell-btn" id="bellBtn" onclick="Views.Notifications.toggle()" title="Notifications" aria-label="Notifications"><span class="material-symbols-outlined" style="font-size:21px">notifications</span><span id="bellCount" class="bell-badge"' + (S.unread ? '' : ' style="display:none"') + '>' + S.unread + '</span></button>' +
+            '</div>' +
             '</div>' +
             '<div class="content" id="appView"></div>' +
             '</div></div>' +
@@ -1391,8 +1497,10 @@
         var updateScrollBtn = function () {
             var btn = document.getElementById('scrollTopBtn');
             if (!btn) return;
+            var mainEl = document.querySelector('.main');
             var tableWrap = document.getElementById('cboxTableScrollWrap');
-            var scrolled = (window.pageYOffset || document.documentElement.scrollTop || 0) > 200 ||
+            var scrolled = (mainEl && mainEl.scrollTop > 200) ||
+                           (window.pageYOffset || document.documentElement.scrollTop || 0) > 200 ||
                            (tableWrap && tableWrap.scrollTop > 150);
             btn.style.display = scrolled ? 'flex' : 'none';
         };

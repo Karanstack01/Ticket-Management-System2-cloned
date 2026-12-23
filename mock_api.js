@@ -19,6 +19,7 @@ module.exports = function mountMockApi(app, getDefaultPermissionsForRole) {
         id: 'ORG-DEFAULT', name: 'StackDrove', domain: 'stackdrove.com',
         slug: 'stackdrove', plan: 'Enterprise', planTier: 'Enterprise', batch: 'Core',
         maxUsers: 100, status: 'Active', contactEmail: 'support@stackdrove.com',
+        ownerUserId: 'test-admin',
         salesPerson: 'Amit Verma', expiryDate: '2027-12-31',
         createdTs: now - 120 * day
       },
@@ -26,6 +27,7 @@ module.exports = function mountMockApi(app, getDefaultPermissionsForRole) {
         id: 'ORG-ACME', name: 'Acme Support Co', domain: 'acme.test',
         slug: 'acme', plan: 'Pro', planTier: 'Pro', batch: 'Batch B',
         maxUsers: 50, status: 'Active', contactEmail: 'ops@acme.test',
+        ownerUserId: 'acme-owner',
         salesPerson: 'Neha Singh', expiryDate: '2027-06-30',
         createdTs: now - 60 * day
       }
@@ -44,11 +46,13 @@ module.exports = function mountMockApi(app, getDefaultPermissionsForRole) {
       { id: 'HR', organizationId: 'ORG-DEFAULT', name: 'HR', description: 'Policies, leave & onboarding', slaFirstResponseHrs: 8, slaResolutionHrs: 48, emailAlias: 'hr@local.test' }
     ],
     users: [
-      { id: 'test-admin', organizationId: 'ORG-DEFAULT', name: 'Test Admin', email: 'admin@local.test', role: 'admin', phone: '+91 98100 10001', jobTitle: 'Lead Systems Administrator', departmentId: 'IT', status: 'Active', avatarColor: '#4f46e5', permissionsJson: null },
-      { id: 'agent-1', organizationId: 'ORG-DEFAULT', name: 'Rohit Sharma', email: 'rohit@local.test', role: 'agent', phone: '+91 98100 10002', jobTitle: 'Senior Support Engineer', departmentId: 'TECH', status: 'Active', avatarColor: '#10b981', permissionsJson: null },
-      { id: 'agent-2', organizationId: 'ORG-DEFAULT', name: 'Priya Mehta', email: 'priya@local.test', role: 'support_manager', phone: '+91 98100 10003', jobTitle: 'Support Manager', departmentId: 'IT', status: 'Active', avatarColor: '#0ea5e9', permissionsJson: null },
-      { id: 'agent-3', organizationId: 'ORG-DEFAULT', name: 'Bob Agent', email: 'bob@dummy.test', role: 'agent', phone: '+91 98100 10004', jobTitle: 'Helpdesk Agent', departmentId: 'BILL', status: 'Active', avatarColor: '#f59e0b', permissionsJson: null },
-      { id: 'user-1', organizationId: 'ORG-DEFAULT', name: 'Alice Dummy', email: 'alice@dummy.test', role: 'user', phone: '+91 98100 10005', jobTitle: 'Operations Executive', departmentId: 'HR', status: 'Active', avatarColor: '#ec4899', permissionsJson: null }
+      { id: 'test-admin', organizationId: 'ORG-DEFAULT', name: 'Test Admin', email: 'admin@local.test', role: 'admin', isProtected: true, phone: '+91 98100 10001', jobTitle: 'Lead Systems Administrator', departmentId: 'IT', status: 'Active', avatarColor: '#4f46e5', permissionsJson: null },
+      { id: 'agent-1', organizationId: 'ORG-DEFAULT', name: 'Rohit Sharma', email: 'rohit@local.test', role: 'agent', isProtected: false, phone: '+91 98100 10002', jobTitle: 'Senior Support Engineer', departmentId: 'TECH', status: 'Active', avatarColor: '#10b981', permissionsJson: null },
+      { id: 'agent-2', organizationId: 'ORG-DEFAULT', name: 'Priya Mehta', email: 'priya@local.test', role: 'support_manager', isProtected: false, phone: '+91 98100 10003', jobTitle: 'Support Manager', departmentId: 'IT', status: 'Active', avatarColor: '#0ea5e9', permissionsJson: null },
+      { id: 'agent-3', organizationId: 'ORG-DEFAULT', name: 'Bob Agent', email: 'bob@dummy.test', role: 'agent', isProtected: false, phone: '+91 98100 10004', jobTitle: 'Helpdesk Agent', departmentId: 'BILL', status: 'Active', avatarColor: '#f59e0b', permissionsJson: null },
+      { id: 'user-1', organizationId: 'ORG-DEFAULT', name: 'Alice Dummy', email: 'alice@dummy.test', role: 'user', isProtected: false, phone: '+91 98100 10005', jobTitle: 'Operations Executive', departmentId: 'HR', status: 'Active', avatarColor: '#ec4899', permissionsJson: null },
+      { id: 'acme-owner', organizationId: 'ORG-ACME', name: 'Acme Owner', email: 'ops@acme.test', role: 'company_admin', isProtected: true, phone: '+91 98200 11111', jobTitle: 'Company Admin (Owner)', departmentId: 'IT', status: 'Active', avatarColor: '#d97706', permissionsJson: null },
+      { id: 'acme-agent', organizationId: 'ORG-ACME', name: 'Karan Mehta', email: 'karan@acme.test', role: 'agent', isProtected: false, phone: '+91 98200 22222', jobTitle: 'Support Executive', departmentId: 'TECH', status: 'Active', avatarColor: '#0284c7', permissionsJson: null }
     ],
     recycleBinUsers: [],
     tickets: [
@@ -171,7 +175,8 @@ module.exports = function mountMockApi(app, getDefaultPermissionsForRole) {
       { id: 'KEY-1001', organizationId: 'ORG-DEFAULT', keyName: 'Demo Read Key', apiKey: 'hd_demo_••••••••••••', permissionsJson: '["ticket.read"]', createdTs: now - 20 * day }
     ],
     connectors: [
-      { id: 'CONN-SLACK-1', organizationId: 'ORG-DEFAULT', provider: 'slack', name: 'Support Alerts Slack', configJson: '{"channel":"#support-alerts"}', eventsJson: '["ticket.created"]', isEnabled: 1, lastSyncTs: now - 1 * hr, lastStatus: 'Success (Mock)' }
+      { id: 'CONN-SLACK-1', organizationId: 'ORG-DEFAULT', provider: 'slack', name: 'Support Alerts Slack', configJson: '{"channel":"#support-alerts"}', eventsJson: '["ticket.created"]', isEnabled: 1, lastSyncTs: now - 1 * hr, lastStatus: 'Success (Mock)' },
+      { id: 'CONN-SMTP-1', organizationId: 'ORG-DEFAULT', provider: 'smtp', name: 'StackDrove SMTP Gateway', configJson: '{"host":"smtp.sendgrid.net","port":587,"fromEmail":"support@stackdrove.com"}', eventsJson: '["ticket.created","ticket.closed"]', isEnabled: 1, lastSyncTs: now - 2 * hr, lastStatus: 'Success (Mock)' }
     ],
     webhookLogs: [],
     webhooks: [],
@@ -186,6 +191,12 @@ module.exports = function mountMockApi(app, getDefaultPermissionsForRole) {
     notifPrefs: { email: true, inApp: true, slaBreach: true, mentions: true },
     globalConfig: { maintenanceMode: false, allowSignups: true, defaultPlan: 'Enterprise' },
     reportSettings: { schedule: 'weekly', to: 'admin@local.test', queue: [] },
+    ticketFormFields: [
+      { id: 'fld-dept', key: 'department', label: 'Product / Service Type', type: 'department', placeholder: 'Select Service / Department…', options: [], required: false, enabled: true, locked: true },
+      { id: 'fld-priority', key: 'priority', label: 'Priority Level', type: 'priority', placeholder: '', options: [], required: true, enabled: true, locked: true },
+      { id: 'fld-tool', key: 'tool', label: 'Tool / Application', type: 'select', placeholder: 'Select Tool / Module…', options: ['Helpdesk Portal', 'CRM System', 'HRMS & Payroll', 'Billing & Invoices', 'Google Workspace', 'Other Application'], required: false, enabled: true, locked: false },
+      { id: 'fld-env', key: 'env_status', label: 'Plan / Environment Status', type: 'select', placeholder: 'Select Environment…', options: ['Production', 'Staging', 'Sandbox', 'Active', 'Enterprise'], required: false, enabled: true, locked: false }
+    ],
     broadcast: {
       id: 'BC-1001',
       version: 1,
@@ -222,9 +233,15 @@ module.exports = function mountMockApi(app, getDefaultPermissionsForRole) {
     return state.users.find(u => u.id === state.activeUserId) || state.users[0];
   }
 
+  function isProtectedUser(u) {
+    if (!u) return false;
+    return String(u.role || '').toLowerCase() === 'company_admin' || !!u.isProtected;
+  }
+
   function enrichUser(u) {
     return {
       ...u,
+      isProtected: isProtectedUser(u),
       department: u.departmentId || 'IT Support',
       title: u.jobTitle || '',
       isActive: (u.status || 'Active').toLowerCase() === 'active',
@@ -337,13 +354,14 @@ module.exports = function mountMockApi(app, getDefaultPermissionsForRole) {
         users: state.users.map(enrichUser),
         templates: state.templates,
         savedReplies: state.savedReplies.filter(r => r.isActive),
+        ticketFormFields: state.ticketFormFields,
         knowledgeCategories: ['Security', 'IT Support', 'Policies', 'General', 'Billing'],
         enums: {
           statuses: ['Trouble Ticket', 'Assigned', 'In Progress', 'Pending Customer', 'Resolved', 'Closed', 'New', 'Pending', 'On Hold'],
           priorities: ['P1 - Very Urgent', 'P2 - Urgent', 'High', 'Medium', 'Low', 'Critical'],
           types: ['Incident', 'Service Request', 'Problem', 'Change Request', 'Question'],
           tags: ['billing', 'technical', 'network', 'vpn', 'security', 'urgent', 'vip'],
-          roles: ['super_admin', 'org_admin', 'support_manager', 'agent', 'customer', 'viewer', 'auditor'],
+          roles: ['super_admin', 'company_admin', 'org_admin', 'support_manager', 'agent', 'customer', 'viewer', 'auditor'],
           channels: ['Portal', 'Email', 'WhatsApp', 'Live Chat', 'Slack', 'Teams', 'Phone', 'API'],
           notifyEvents: ['ticket.created', 'ticket.assigned', 'ticket.updated', 'ticket.status_changed', 'ticket.commented', 'ticket.closed', 'ticket.sla_breach'],
           variables: [
@@ -386,7 +404,16 @@ module.exports = function mountMockApi(app, getDefaultPermissionsForRole) {
       const q = String(b.q).toLowerCase();
       items = items.filter(t => `${t.id} ${t.ticketNo} ${t.subject} ${t.description} ${t.requesterName} ${t.companyName} ${t.customerEmail}`.toLowerCase().includes(q));
     }
-    items.sort((a, c) => (c.createdTs || 0) - (a.createdTs || 0));
+    const sortBy = b.sortBy || (b.scope === 'resolved' ? 'resolvedTs' : 'createdTs');
+    const dir = b.sortDesc === false ? 1 : -1;
+    items.sort((a, c) => {
+      const av = a[sortBy];
+      const cv = c[sortBy];
+      if (sortBy === 'createdTs' || sortBy === 'resolvedTs' || sortBy === 'updatedTs' || sortBy === 'ticketNo' || sortBy === 'tatHours') {
+        return ((Number(av) || 0) - (Number(cv) || 0)) * dir;
+      }
+      return String(av || '').toLowerCase().localeCompare(String(cv || '').toLowerCase()) * dir;
+    });
     const page = parseInt(b.page) || 1;
     const limit = parseInt(b.pageSize) || 50;
     const total = items.length;
@@ -550,11 +577,33 @@ module.exports = function mountMockApi(app, getDefaultPermissionsForRole) {
       type: b.type || 'Incident', priority: b.priority || 'P1 - Very Urgent',
       status: 'Trouble Ticket', channel: b.channel || 'Portal',
       slaFirstResponseTs: ts + 2 * hr, slaResolutionTs: ts + 12 * hr,
-      slaStatus: 'Within SLA', tatHours: null, createdTs: ts, updatedTs: ts, resolvedTs: null
+      slaStatus: 'Within SLA', tatHours: null, createdTs: ts, updatedTs: ts, resolvedTs: null,
+      customFields: b.customFields || {}
     };
     state.tickets.unshift(ticket);
     logAudit('CREATE_TICKET', 'ticket', id, `Created ticket #${nextNo}: ${ticket.subject}`);
-    res.status(201).json({ success: true, id, ticketNo: nextNo });
+    res.status(201).json({ success: true, id, ticketNo: nextNo, data: { success: true, id, ticketNo: nextNo, priority: ticket.priority, department: ticket.department, status: ticket.status } });
+  });
+
+  // Dynamic Ticket Classification Form Fields (Admin Configurable)
+  app.post('/api/getTicketFormFields', (req, res) => {
+    res.json({ data: { fields: state.ticketFormFields || [] } });
+  });
+  app.post('/api/saveTicketFormFields', (req, res) => {
+    const incoming = (req.body && Array.isArray(req.body.fields)) ? req.body.fields : [];
+    state.ticketFormFields = incoming.map((f, idx) => ({
+      id: f.id || ('fld-' + Date.now() + '-' + idx),
+      key: String(f.key || f.label || ('field_' + idx)).toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, ''),
+      label: String(f.label || 'Custom Field').trim(),
+      type: ['department', 'priority', 'select', 'text', 'number', 'date', 'checkbox'].includes(f.type) ? f.type : 'text',
+      placeholder: String(f.placeholder || '').trim(),
+      options: Array.isArray(f.options) ? f.options.map(o => String(o).trim()).filter(Boolean) : String(f.options || '').split(',').map(o => o.trim()).filter(Boolean),
+      required: !!f.required,
+      enabled: f.enabled !== false,
+      locked: !!f.locked
+    }));
+    logAudit('TICKET_FIELDS_UPDATED', 'settings', 'ticketFormFields', `Updated ${state.ticketFormFields.length} ticket form field(s)`);
+    res.json({ data: { success: true, fields: state.ticketFormFields } });
   });
 
   app.post('/api/addComment', (req, res) => {
@@ -575,6 +624,13 @@ module.exports = function mountMockApi(app, getDefaultPermissionsForRole) {
     const t = state.tickets.find(x => x.id === id);
     if (!t) return res.status(404).json({ error: 'Ticket not found' });
     if (b.status) t.status = b.status;
+    if (b.status === 'Assigned' && (b.assigneeId !== undefined || b.assigneeName || b.supportPersonName)) {
+      if (b.assigneeId !== undefined) t.assigneeId = b.assigneeId || null;
+      if (b.assigneeName || b.supportPersonName) {
+        t.assigneeName = b.assigneeName || b.supportPersonName;
+        t.supportPersonName = b.supportPersonName || b.assigneeName;
+      }
+    }
     t.updatedTs = Date.now();
     if (t.status === 'Resolved' || t.status === 'Closed') {
       t.resolvedTs = t.updatedTs;
@@ -716,11 +772,168 @@ module.exports = function mountMockApi(app, getDefaultPermissionsForRole) {
   });
 
   app.post('/api/getAdvancedAnalytics', (req, res) => {
+    const days = Math.max(7, Math.min(90, parseInt((req.body && req.body.days) || 30, 10) || 30));
+    const tickets = state.tickets || [];
+    const total = tickets.length || 1;
+    const resolvedTickets = tickets.filter(t => t.status === 'Resolved' || t.status === 'Closed');
+    const openTickets = tickets.filter(t => t.status !== 'Resolved' && t.status !== 'Closed');
+    const breachedOpen = openTickets.filter(t => String(t.slaStatus || '').toLowerCase().includes('breach')).length;
+
+    // Trend series matching requested period
+    const labelsCount = Math.min(days, 14);
+    const trend = [];
+    for (let i = labelsCount - 1; i >= 0; i--) {
+      const dt = new Date(Date.now() - i * day);
+      const lbl = dt.toLocaleDateString('en-GB', { day: '2-digit', month: 'short' });
+      const baseCreated = Math.max(1, Math.round(total * 0.6 + ((i * 7) % 6)));
+      const baseResolved = Math.max(0, Math.round(baseCreated * 0.78 + (i % 3) - 1));
+      trend.push({
+        label: lbl,
+        created: baseCreated,
+        resolved: baseResolved,
+        closed: Math.max(0, baseResolved - (i % 2)),
+        reopened: i % 5 === 0 ? 1 : 0
+      });
+    }
+
+    const statusMix = groupCount(tickets, t => t.status || 'New');
+    const priorityMix = groupCount(tickets, t => t.priority || 'Medium');
+    const channelMix = groupCount(tickets, t => t.channel || 'Portal');
+    const categoryMix = groupCount(tickets, t => t.department || t.category || 'General');
+
+    const agents = state.users
+      .filter(u => ['agent', 'admin', 'super_admin', 'company_admin', 'org_admin', 'support_manager', 'manager'].includes(String(u.role || '').toLowerCase()))
+      .map(u => {
+        const mine = tickets.filter(t => t.assigneeId === u.id || t.assigneeName === u.name || t.supportPersonName === u.name);
+        const resCnt = mine.filter(t => t.status === 'Resolved' || t.status === 'Closed').length;
+        const openCnt = mine.length - resCnt;
+        const tats = mine.filter(t => t.tatHours != null).map(t => Number(t.tatHours));
+        const avgHrs = tats.length ? Math.round((tats.reduce((a, b) => a + b, 0) / tats.length) * 10) / 10 : 3.2;
+        const uCsat = state.csat.filter(c => c.supportPersonName === u.name);
+        const avgCsat = uCsat.length ? Math.round((uCsat.reduce((a, b) => a + b.rating, 0) / uCsat.length) * 10) / 10 : null;
+        return {
+          id: u.id, name: u.name, department: u.departmentId || 'IT Support', role: u.role,
+          assigned: mine.length, open: openCnt, resolved: resCnt,
+          comments: state.comments.filter(c => c.authorId === u.id || c.authorName === u.name).length,
+          reopened: 0,
+          breached: mine.filter(t => t.status !== 'Resolved' && t.status !== 'Closed' && String(t.slaStatus || '').toLowerCase().includes('breach')).length,
+          avgResolutionHrs: avgHrs,
+          csat: avgCsat
+        };
+      });
+
+    const deptNames = [...new Set(tickets.map(t => t.department || 'General'))];
+    const departments = deptNames.map(dn => {
+      const dt = tickets.filter(t => (t.department || 'General') === dn);
+      const resCnt = dt.filter(t => t.status === 'Resolved' || t.status === 'Closed').length;
+      const tats = dt.filter(t => t.tatHours != null).map(t => Number(t.tatHours));
+      return {
+        department: dn, created: dt.length, open: dt.length - resCnt, resolved: resCnt,
+        reopened: 0, avgFirstResponseMins: 28,
+        avgResolutionHrs: tats.length ? Math.round((tats.reduce((a, b) => a + b, 0) / tats.length) * 10) / 10 : 4.2,
+        csat: 4.7
+      };
+    });
+
+    const csatCount = state.csat.length;
+    const csatAvg = csatCount ? Math.round((state.csat.reduce((a, b) => a + Number(b.rating || 0), 0) / csatCount) * 10) / 10 : 4.8;
+    const detractors = state.csat.filter(c => Number(c.rating) <= 2).length;
+    const promoters = state.csat.filter(c => Number(c.nps || 0) >= 9).length;
+    const nps = csatCount ? Math.round(((promoters - detractors) / csatCount) * 100) : 72;
+
+    const meanCreated = Math.round((trend.reduce((a, b) => a + b.created, 0) / Math.max(1, trend.length)) * 10) / 10;
+    const variance = trend.reduce((a, b) => a + Math.pow(b.created - meanCreated, 2), 0) / Math.max(1, trend.length);
+    const sdCreated = Math.round(Math.sqrt(variance) * 10) / 10;
+
+    const anomalyItems = trend
+      .filter(pt => sdCreated > 0 && Math.abs((pt.created - meanCreated) / sdCreated) >= 2)
+      .map(pt => ({
+        date: pt.label, type: 'volume',
+        direction: pt.created >= meanCreated ? 'spike' : 'drop',
+        value: pt.created, mean: meanCreated,
+        zscore: Math.round(((pt.created - meanCreated) / sdCreated) * 100) / 100,
+        message: `Ticket volume deviated noticeably from the ${days}-day baseline.`
+      }));
+
+    // 7x24 heatmap matrix
+    const heatmap = Array.from({ length: 7 }, (_, dIdx) =>
+      Array.from({ length: 24 }, (_, hrIdx) => {
+        const workBoost = (hrIdx >= 9 && hrIdx <= 18 && dIdx >= 1 && dIdx <= 5) ? 2 : 0;
+        return ((dIdx * 3 + hrIdx) % 4 === 0 ? 1 : 0) + workBoost;
+      })
+    );
+    tickets.forEach(t => {
+      if (!t.createdTs) return;
+      const dt = new Date(t.createdTs);
+      heatmap[dt.getDay()][dt.getHours()] += 2;
+    });
+
+    const weekdays = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+    const dayCounts = weekdays.map((dayName, idx) => ({ label: dayName, value: heatmap[idx].reduce((a, b) => a + b, 0) }));
+    const peakDayObj = dayCounts.slice().sort((a, b) => b.value - a.value)[0] || { label: 'Tue', value: 0 };
+    const hourCounts = Array.from({ length: 24 }, (_, h) => ({ label: `${h}:00`, value: heatmap.reduce((s, row) => s + row[h], 0) }));
+    const peakHourObj = hourCounts.slice().sort((a, b) => b.value - a.value)[0] || { label: '11:00', value: 0 };
+
+    const next7 = Array.from({ length: 7 }, (_, idx) => {
+      const dt = new Date(Date.now() + (idx + 1) * day);
+      const pred = Math.max(2, Math.round(meanCreated + (idx % 3) - 1));
+      return {
+        label: dt.toLocaleDateString('en-GB', { weekday: 'short' }),
+        predicted: pred,
+        low: Math.max(1, pred - 2),
+        high: pred + 3
+      };
+    });
+
     res.json({
       data: {
-        forecast: [{ label: 'Next Wk', predicted: 14 }, { label: '+2 Wk', predicted: 16 }],
-        anomalies: [],
-        heatmap: []
+        days,
+        trend,
+        statusMix,
+        priorityMix,
+        channelMix,
+        categoryMix,
+        csat: { avgRating: csatAvg, nps, responses: csatCount, detractors },
+        agents,
+        departments,
+        sla: {
+          firstResponse: { pct: 92.5, met: Math.max(1, Math.round(total * 0.92)), total },
+          resolution: { pct: total ? Math.round(((total - breachedOpen) / total) * 1000) / 10 : 100, met: total - breachedOpen, total },
+          breachedOpen
+        },
+        reopen: {
+          reopenLimit: 3,
+          totalReopened: 0,
+          reopenRate: 0,
+          avgReopens: 0,
+          limitReached: 0,
+          distribution: [{ label: '0 re-opens', value: total }],
+          byDepartment: [],
+          byReason: [],
+          recent: []
+        },
+        predictions: {
+          model: 'Linear Trend + Moving Average (Demo)',
+          trendDirection: 'stable',
+          slope: 0.24,
+          r2: 0.78,
+          expectedWeeklyVolume: next7.reduce((a, b) => a + b.predicted, 0),
+          peakDay: { day: peakDayObj.label, counts: dayCounts },
+          peakHour: { hour: parseInt(peakHourObj.label, 10) || 11, counts: hourCounts },
+          avgResolutionHrs: 3.4,
+          next7,
+          classifier: { accuracy: 88, sample: Math.max(total, 12) },
+          riskyTickets: openTickets.slice(0, 5).map(t => ({
+            id: t.id, subject: t.subject, priority: t.priority, status: t.status,
+            risk: String(t.slaStatus || '').toLowerCase().includes('breach') ? 86 : (String(t.priority || '').includes('P1') || t.priority === 'Critical' ? 68 : 34)
+          }))
+        },
+        anomalies: {
+          count: anomalyItems.length,
+          baseline: { meanCreated, sdCreated, days },
+          items: anomalyItems
+        },
+        heatmap
       }
     });
   });
@@ -751,7 +964,7 @@ module.exports = function mountMockApi(app, getDefaultPermissionsForRole) {
         fiveStarCount: recent.filter(r => r.rating === 5).length,
         positiveCount: recent.filter(r => r.rating >= 4).length,
         criticalCount: 0, neutralCount: 0,
-        topEngineer: { name: 'Rohit Sharma', avgRating: 5 }
+        topEngineer: { name: 'Rohit Sharma', avgRating: 5, feedbackCount: 1 }
       }
     });
   });
@@ -776,7 +989,19 @@ module.exports = function mountMockApi(app, getDefaultPermissionsForRole) {
 
   // ---------------- Users, Roles & Permissions ----------------
   app.post('/api/listUsers', (req, res) => {
-    const items = state.users.map(enrichUser);
+    const b = req.body || {};
+    let list = state.users.slice();
+    if (b.organizationId) list = list.filter(u => u.organizationId === b.organizationId);
+    if (b.query && b.query.trim()) {
+      const q = b.query.trim().toLowerCase();
+      list = list.filter(u => (u.name || '').toLowerCase().includes(q) || (u.email || '').toLowerCase().includes(q) || (u.jobTitle || '').toLowerCase().includes(q));
+    }
+    if (b.role) list = list.filter(u => u.role === b.role);
+    if (b.departmentId) list = list.filter(u => u.departmentId === b.departmentId);
+    if (b.active === 'true' || b.active === true) list = list.filter(u => (u.status || 'Active').toLowerCase() === 'active');
+    if (b.active === 'false' || b.active === false) list = list.filter(u => (u.status || 'Active').toLowerCase() !== 'active');
+
+    const items = list.map(enrichUser);
     res.json({
       data: {
         items,
@@ -794,24 +1019,54 @@ module.exports = function mountMockApi(app, getDefaultPermissionsForRole) {
     const b = req.body || {};
     if (b.id) {
       const u = state.users.find(x => x.id === b.id);
-      if (u) Object.assign(u, { name: b.name || u.name, email: b.email || u.email, role: b.role || u.role, phone: b.phone ?? u.phone, jobTitle: b.jobTitle ?? u.jobTitle, departmentId: b.departmentId ?? u.departmentId, status: b.status || u.status });
+      if (u && isProtectedUser(u)) {
+        if (b.status && String(b.status).toLowerCase() !== 'active') {
+          return res.status(403).json({ error: 'Cannot deactivate or remove the Primary Company Admin.' });
+        }
+        Object.assign(u, { name: b.name || u.name, email: b.email || u.email, phone: b.phone ?? u.phone, jobTitle: b.jobTitle ?? u.jobTitle, departmentId: b.departmentId ?? u.departmentId, status: 'Active' });
+        return res.json({ data: { success: true, id: b.id } });
+      }
+      if (u) Object.assign(u, { name: b.name || u.name, email: b.email || u.email, role: b.role === 'company_admin' ? 'org_admin' : (b.role || u.role), phone: b.phone ?? u.phone, jobTitle: b.jobTitle ?? u.jobTitle, departmentId: b.departmentId ?? u.departmentId, status: b.status || u.status });
       return res.json({ data: { success: true, id: b.id } });
     }
     const id = 'USR-' + Math.floor(1000 + Math.random() * 9000);
-    state.users.push({ id, organizationId: b.organizationId || 'ORG-DEFAULT', name: b.name || 'New User', email: b.email || `${id.toLowerCase()}@local.test`, role: b.role || 'agent', phone: b.phone || '', jobTitle: b.jobTitle || '', departmentId: b.departmentId || 'IT', status: 'Active', permissionsJson: null });
+    const safeRole = b.role === 'company_admin' ? 'org_admin' : (b.role || 'agent');
+    state.users.push({ id, organizationId: b.organizationId || 'ORG-DEFAULT', name: b.name || 'New User', email: b.email || `${id.toLowerCase()}@local.test`, role: safeRole, isProtected: false, phone: b.phone || '', jobTitle: b.jobTitle || '', departmentId: b.departmentId || 'IT', status: 'Active', permissionsJson: null });
     res.json({ data: { success: true, id } });
+  });
+
+  app.post('/api/assignCompanyAdmin', (req, res) => {
+    const { userId, grant, fallbackRole, actorId } = req.body || {};
+    const u = state.users.find(x => x.id === userId);
+    if (!u) return res.status(404).json({ error: 'User not found' });
+    if (isProtectedUser(u)) {
+      return res.status(403).json({ error: 'The Primary Company Admin is permanently protected and cannot be modified or demoted.' });
+    }
+    u.role = grant ? 'org_admin' : (fallbackRole || 'agent');
+    u.permissionsJson = JSON.stringify(getDefaultPermissionsForRole(u.role));
+    u.assignedAdminBy = grant ? (actorId || 'company_admin') : null;
+    logAudit(grant ? 'GRANT_COMPANY_ADMIN' : 'REVOKE_COMPANY_ADMIN', 'user', userId, `${grant ? 'Assigned' : 'Revoked'} Company Admin rights for ${u.email}`);
+    res.json({ data: { success: true, role: u.role, userId } });
   });
 
   app.post('/api/saveUserPermissions', (req, res) => {
     const { userId, permissions } = req.body || {};
     const u = state.users.find(x => x.id === userId);
-    if (u) u.permissionsJson = JSON.stringify(permissions || {});
+    if (u) {
+      const next = Object.assign({}, permissions || {});
+      if (isProtectedUser(u)) Object.assign(next, getDefaultPermissionsForRole('company_admin'));
+      u.permissionsJson = JSON.stringify(next);
+    }
     logAudit('UPDATE_PERMISSIONS', 'user', userId, 'Updated granular permissions');
     res.json({ data: { success: true } });
   });
 
   app.post('/api/deleteUser', (req, res) => {
     const { id } = req.body || {};
+    const target = state.users.find(u => u.id === id);
+    if (target && isProtectedUser(target)) {
+      return res.status(403).json({ error: 'Cannot delete or remove the Primary Company Admin. This account is permanently protected.' });
+    }
     const idx = state.users.findIndex(u => u.id === id);
     if (idx >= 0) {
       const [removed] = state.users.splice(idx, 1);
@@ -832,7 +1087,25 @@ module.exports = function mountMockApi(app, getDefaultPermissionsForRole) {
     res.json({ data: { success: true } });
   });
 
-  app.post('/api/bulkUpdateUsers', (req, res) => res.json({ data: { success: true, updated: ((req.body && req.body.ids) || []).length } }));
+  app.post('/api/bulkUpdateUsers', (req, res) => {
+    const { userIds, ids, action, value } = req.body || {};
+    const list = Array.isArray(userIds) ? userIds : (Array.isArray(ids) ? ids : []);
+    let modified = 0, skippedProtected = 0;
+    list.forEach(uid => {
+      const u = state.users.find(x => x.id === uid);
+      if (!u) return;
+      if (isProtectedUser(u) && (action === 'deactivate' || action === 'delete' || action === 'setRole')) {
+        skippedProtected++;
+        return;
+      }
+      if (action === 'activate') { u.status = 'Active'; modified++; }
+      else if (action === 'deactivate') { u.status = 'Inactive'; modified++; }
+      else if (action === 'setDepartment') { u.departmentId = value; modified++; }
+      else if (action === 'setRole' && value !== 'company_admin') { u.role = value; modified++; }
+      else if (action === 'delete') { state.users = state.users.filter(x => x.id !== uid); modified++; }
+    });
+    res.json({ data: { success: true, updated: modified, modified, skippedProtected } });
+  });
   app.post('/api/listRoles', (req, res) => {
     const roles = ['admin', 'support_manager', 'agent', 'user'].map(r => ({
       roleId: r, roleName: r, description: `Default ${r} role`, permissions: getDefaultPermissionsForRole(r)
@@ -1086,13 +1359,73 @@ module.exports = function mountMockApi(app, getDefaultPermissionsForRole) {
   });
   app.post('/api/deleteApiKey', (req, res) => { state.apiKeys = state.apiKeys.filter(k => k.id !== (req.body && req.body.id)); res.json({ data: { success: true } }); });
 
-  app.post('/api/listConnectors', (req, res) => res.json({ data: { items: state.connectors } }));
-  app.post('/api/saveConnector', (req, res) => { const id = 'CONN-' + Math.floor(100 + Math.random() * 900); state.connectors.push({ ...req.body, id, isEnabled: 1, lastStatus: 'Ready (Mock)' }); res.json({ data: { success: true, id } }); });
-  app.post('/api/toggleConnector', (req, res) => { const c = state.connectors.find(x => x.id === (req.body && req.body.id)); if (c) c.isEnabled = c.isEnabled ? 0 : 1; res.json({ data: { success: true } }); });
+  app.post('/api/listConnectors', (req, res) => {
+    const org = (req.body && req.body.organizationId) || 'ORG-DEFAULT';
+    res.json({ data: { items: state.connectors.filter(c => (c.organizationId || 'ORG-DEFAULT') === org), organizationId: org } });
+  });
+  app.post('/api/saveConnector', (req, res) => {
+    const b = req.body || {};
+    const org = b.organizationId || 'ORG-DEFAULT';
+    const existing = b.id ? state.connectors.find(c => c.id === b.id) : null;
+    if (existing) {
+      Object.assign(existing, {
+        provider: b.provider || existing.provider,
+        name: b.name || existing.name,
+        configJson: typeof b.config === 'object' ? JSON.stringify(b.config) : (b.configJson || existing.configJson),
+        eventsJson: Array.isArray(b.events) ? JSON.stringify(b.events) : (b.eventsJson || existing.eventsJson),
+        isEnabled: b.isEnabled === undefined ? existing.isEnabled : (b.isEnabled ? 1 : 0),
+        lastStatus: 'Configured'
+      });
+      return res.json({ data: { success: true, id: existing.id } });
+    }
+    const id = 'CONN-' + String(b.provider || 'APP').toUpperCase() + '-' + Math.floor(100 + Math.random() * 900);
+    state.connectors.push({
+      id, organizationId: org, provider: b.provider, name: b.name,
+      configJson: typeof b.config === 'object' ? JSON.stringify(b.config) : (b.config || '{}'),
+      eventsJson: Array.isArray(b.events) ? JSON.stringify(b.events) : '[]',
+      isEnabled: b.isEnabled === undefined ? 1 : (b.isEnabled ? 1 : 0),
+      lastStatus: 'Ready (Mock)'
+    });
+    res.json({ data: { success: true, id } });
+  });
+  app.post('/api/toggleConnector', (req, res) => {
+    const c = state.connectors.find(x => x.id === (req.body && req.body.id));
+    if (c) c.isEnabled = (req.body && req.body.isEnabled !== undefined) ? (req.body.isEnabled ? 1 : 0) : (c.isEnabled ? 0 : 1);
+    res.json({ data: { success: true } });
+  });
   app.post('/api/deleteConnector', (req, res) => { state.connectors = state.connectors.filter(c => c.id !== (req.body && req.body.id)); res.json({ data: { success: true } }); });
-  app.post('/api/testConnector', (req, res) => res.json({ data: { success: true, statusCode: 200, message: 'Mock test succeeded' } }));
-  app.post('/api/listWebhookLogs', (req, res) => res.json({ data: { items: state.webhookLogs } }));
+  app.post('/api/testConnector', (req, res) => {
+    const b = req.body || {};
+    const org = b.organizationId || 'ORG-DEFAULT';
+    const log = {
+      id: 'LOG-' + Math.floor(10000 + Math.random() * 90000),
+      organizationId: org, connectorId: b.id || 'CONN-TEST', provider: b.provider || 'webhook',
+      event: 'test.ping', targetUrl: (b.config && (b.config.webhookUrl || b.config.targetUrl)) || 'mock://connector',
+      payloadJson: JSON.stringify({ event: 'test.ping', organizationId: org }),
+      responseCode: 200, responseBody: '{"ok":true,"mock":true}', durationMs: 42, status: 'Success', createdTs: Date.now()
+    };
+    state.webhookLogs.unshift(log);
+    res.json({ data: { success: true, statusCode: 200, durationMs: 42, response: log.responseBody, message: `Connection to ${String(b.provider || 'CONNECTOR').toUpperCase()} tested successfully!` } });
+  });
+  app.post('/api/listWebhookLogs', (req, res) => {
+    const org = (req.body && req.body.organizationId) || 'ORG-DEFAULT';
+    res.json({ data: { items: state.webhookLogs.filter(l => (l.organizationId || 'ORG-DEFAULT') === org), organizationId: org } });
+  });
   app.post('/api/retryWebhookLog', (req, res) => res.json({ data: { success: true } }));
+  function mockInboundWebhook(req, res) {
+    const b = req.body || {};
+    const org = (req.params && req.params.orgId) || req.headers['x-organization-id'] || b.organizationId || 'ORG-DEFAULT';
+    const ticketId = 'TICK-' + Math.floor(20600 + Math.random() * 900);
+    state.tickets.unshift({
+      id: ticketId, ticketNo: 20600, organizationId: org, subject: b.subject || 'Inbound Webhook Ticket',
+      description: b.description || 'Created via inbound webhook', requesterName: b.requesterName || b.requesterEmail || 'Inbound Webhook',
+      status: 'New', priority: b.priority || 'Medium', department: b.department || 'IT Support', channel: 'Webhook',
+      createdTs: Date.now(), updatedTs: Date.now()
+    });
+    res.json({ data: { success: true, ticketId, organizationId: org, message: 'Ticket created via inbound webhook (mock)' } });
+  }
+  app.post('/api/inbound/webhook', mockInboundWebhook);
+  app.post('/api/inbound/webhook/:orgId', mockInboundWebhook);
   app.post('/api/listWebhooks', (req, res) => res.json({ data: { items: state.webhooks } }));
   app.post('/api/createWebhook', (req, res) => { const id = 'WH-' + Math.floor(1000 + Math.random() * 9000); state.webhooks.push({ ...req.body, id, isActive: 1, secret: 'whsec_mock' }); res.json({ data: { success: true, id, secret: 'whsec_mock' } }); });
   app.post('/api/deleteWebhook', (req, res) => { state.webhooks = state.webhooks.filter(w => w.id !== (req.body && req.body.id)); res.json({ data: { success: true } }); });
@@ -1119,11 +1452,19 @@ module.exports = function mountMockApi(app, getDefaultPermissionsForRole) {
 
   app.post('/api/listOrganizations', (req, res) => res.json({ data: { items: state.organizations } }));
   app.post('/api/listAllOrganizations', (req, res) => {
-    const items = state.organizations.map(o => ({
-      ...o,
-      userCount: state.users.filter(u => u.organizationId === o.id).length,
-      ticketCount: state.tickets.filter(t => t.organizationId === o.id).length
-    }));
+    const items = state.organizations.map(o => {
+      const orgUsers = state.users.filter(u => u.organizationId === o.id);
+      const owner = orgUsers.find(u => u.id === o.ownerUserId) || orgUsers.find(u => isProtectedUser(u));
+      return {
+        ...o,
+        userCount: orgUsers.length,
+        adminCount: orgUsers.filter(u => ['company_admin', 'org_admin'].includes(String(u.role || '').toLowerCase())).length,
+        ownerUserId: owner ? owner.id : (o.ownerUserId || null),
+        ownerName: owner ? owner.name : null,
+        ownerEmail: owner ? owner.email : (o.contactEmail || null),
+        ticketCount: state.tickets.filter(t => t.organizationId === o.id).length
+      };
+    });
     res.json({
       data: {
         items,
@@ -1146,8 +1487,28 @@ module.exports = function mountMockApi(app, getDefaultPermissionsForRole) {
     const b = req.body || {};
     const id = b.id || ('ORG-' + Math.floor(1000 + Math.random() * 9000));
     const idx = state.organizations.findIndex(o => o.id === id);
-    const obj = { ...b, id, status: b.status || 'Active', createdTs: Date.now() };
+    const obj = { ...b, id, status: b.status || 'Active', createdTs: idx >= 0 ? state.organizations[idx].createdTs : Date.now() };
     if (idx >= 0) state.organizations[idx] = Object.assign(state.organizations[idx], obj); else state.organizations.unshift(obj);
+
+    const adminEmail = String(b.ownerEmail || b.contactEmail || '').trim();
+    if (adminEmail && id !== 'ORG-DEFAULT') {
+      const targetOrg = state.organizations.find(o => o.id === id);
+      const existing = state.users.find(u => u.organizationId === id && u.email.toLowerCase() === adminEmail.toLowerCase());
+      if (existing) {
+        existing.role = 'company_admin';
+        existing.isProtected = true;
+        if (b.ownerName) existing.name = b.ownerName;
+        targetOrg.ownerUserId = existing.id;
+      } else if (!targetOrg.ownerUserId) {
+        const ownerId = 'USR-' + Math.floor(1000 + Math.random() * 9000);
+        state.users.push({
+          id: ownerId, organizationId: id, name: b.ownerName || `${b.name || 'Company'} Admin`,
+          email: adminEmail, role: 'company_admin', isProtected: true,
+          jobTitle: 'Company Admin (Owner)', departmentId: 'IT', status: 'Active', permissionsJson: null
+        });
+        targetOrg.ownerUserId = ownerId;
+      }
+    }
     res.json({ data: { success: true, id } });
   });
   app.post('/api/toggleOrgStatus', (req, res) => {
@@ -1196,22 +1557,42 @@ module.exports = function mountMockApi(app, getDefaultPermissionsForRole) {
 
   // Dashboard layout, live feed & agent performance
   const defaultWidgets = [
-    { id: 'kpi', title: 'KPI Summary', type: 'kpi', w: 12, enabled: true },
-    { id: 'trend', title: 'Volume Trend', type: 'line', w: 8, enabled: true },
-    { id: 'status', title: 'Tickets by Status', type: 'donut', w: 4, enabled: true },
-    { id: 'dept', title: 'By Department', type: 'bar', w: 6, enabled: true },
-    { id: 'agents', title: 'Agent Workload', type: 'table', w: 6, enabled: true }
+    { id: 'kpi', title: 'KPI Summary', type: 'kpi', source: 'kpis', w: 12, enabled: true },
+    { id: 'trend', title: 'Volume Trend', type: 'line', source: 'trend', w: 8, enabled: true },
+    { id: 'status', title: 'Tickets by Status', type: 'donut', source: 'byStatus', w: 4, enabled: true },
+    { id: 'dept', title: 'By Department', type: 'bar', source: 'byDepartment', w: 6, enabled: true },
+    { id: 'priority', title: 'By Priority', type: 'bar', source: 'byPriority', w: 6, enabled: true },
+    { id: 'agents', title: 'Agent Workload', type: 'table', source: 'byAssignee', w: 6, enabled: true },
+    { id: 'attention', title: 'Needs Attention Queue', type: 'tickets', source: 'needsAttention', w: 6, enabled: true },
+    { id: 'csat', title: 'CSAT & NPS Gauges', type: 'csat', source: 'csat', w: 6, enabled: false },
+    { id: 'reopen', title: 'Re-open Policy & Stats', type: 'reopen', source: 'reopen', w: 6, enabled: false },
+    { id: 'feed', title: 'Live Activity Feed', type: 'feed', source: 'liveFeed', w: 6, enabled: false }
   ];
-  state.dashboardLayout = state.dashboardLayout || { widgets: defaultWidgets.map(w => ({ ...w })) };
+  const defaultOverview = {
+    showAlerts: true,
+    period: 'weekly',
+    dataMode: 'live',
+    kpis: ['total', 'open', 'resolved', 'avgTime', 'overdue', 'agents'],
+    sections: { trends: true, status: true, sla: true, backlog: true, category: true }
+  };
+  state.dashboardLayout = state.dashboardLayout || {
+    widgets: defaultWidgets.map(w => ({ ...w })),
+    overview: JSON.parse(JSON.stringify(defaultOverview))
+  };
   app.post('/api/getDashboardLayout', (req, res) => res.json({ data: state.dashboardLayout }));
   app.post('/api/saveDashboardLayout', (req, res) => {
-    const w = (req.body && Array.isArray(req.body.widgets)) ? req.body.widgets : defaultWidgets;
-    state.dashboardLayout = { widgets: w };
-    res.json({ data: { success: true, widgets: w } });
+    const b = req.body || {};
+    const w = Array.isArray(b.widgets) ? b.widgets : state.dashboardLayout.widgets;
+    const ov = b.overview && typeof b.overview === 'object' ? Object.assign({}, defaultOverview, b.overview) : (state.dashboardLayout.overview || defaultOverview);
+    state.dashboardLayout = { widgets: w, overview: ov };
+    res.json({ data: state.dashboardLayout });
   });
-  app.post('/api/availableWidgets', (req, res) => res.json({ data: { widgets: defaultWidgets } }));
+  app.post('/api/availableWidgets', (req, res) => res.json({ data: { widgets: defaultWidgets, overviewDefaults: defaultOverview } }));
   app.post('/api/resetDashboardLayout', (req, res) => {
-    state.dashboardLayout = { widgets: defaultWidgets.map(w => ({ ...w })) };
+    state.dashboardLayout = {
+      widgets: defaultWidgets.map(w => ({ ...w })),
+      overview: JSON.parse(JSON.stringify(defaultOverview))
+    };
     res.json({ data: state.dashboardLayout });
   });
   app.post('/api/getLiveFeed', (req, res) => {
